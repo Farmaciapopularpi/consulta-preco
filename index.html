@@ -140,7 +140,25 @@
   .colab .n{flex:1;min-width:0}
   .colab .n b{display:block;font-weight:600}
   .colab .n span{font-size:11px;color:var(--muted)}
-  .colab.off{opacity:.55}
+  .colab.inativo{opacity:.55}
+  .cb{display:block;padding:10px 12px;background:#FAF8F5;border-radius:12px;font-size:13px}
+  .cb .top{display:flex;align-items:center;gap:8px}
+  .cb .top b{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cb .user{font-size:12px;color:var(--muted);margin-top:1px}
+  .cb .acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+  .cb.inativo{opacity:.6}
+  .loja-h{display:flex;align-items:center;gap:10px;width:100%;padding:14px 14px;border:0;border-radius:14px;background:#FAF8F5;font-family:inherit;font-weight:800;font-size:14px;letter-spacing:.04em;color:var(--red-dark);text-transform:uppercase;cursor:pointer;text-align:left;-webkit-tap-highlight-color:transparent}
+  .loja-h .nm{flex:1}
+  .loja-h .qt{color:var(--muted);font-weight:600;font-size:12px;letter-spacing:0;text-transform:none}
+  .loja-h .chev{width:18px;height:18px;transition:transform .5s cubic-bezier(.32,.72,0,1);color:var(--muted)}
+  .loja-g.open .loja-h .chev{transform:rotate(180deg)}
+  .loja-b{display:grid;grid-template-rows:0fr;transition:grid-template-rows .5s cubic-bezier(.32,.72,0,1)}
+  .loja-g.open .loja-b{grid-template-rows:1fr}
+  .loja-b>div{overflow:hidden;min-height:0;display:flex;flex-direction:column;gap:8px;opacity:0;transform:translateY(-6px);transition:opacity .5s cubic-bezier(.32,.72,0,1),transform .5s cubic-bezier(.32,.72,0,1)}
+  .loja-g.open .loja-b>div{opacity:1;transform:none;padding-top:8px}
+  .cfilt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 4px}
+  .cfilt input{grid-column:1/-1}
+  .cfilt input,.cfilt select{width:100%;padding:10px 12px;border-radius:12px;border:1.5px solid #E3DFD8;font-size:14px;background:#fff;font-family:inherit}
   .mini{border-radius:10px;padding:8px 10px;font-size:12px;font-weight:600;background:#fff;border:1.5px solid #E3DFD8;color:var(--ink);white-space:nowrap}
   .mini.red{color:var(--red);border-color:#F2C4C4}
   .pill-on{font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;background:#E8F6EE;color:var(--ok)}
@@ -303,6 +321,11 @@
     <div class="panel">
       <h3>Colaboradores</h3>
       <p>Cadastre quem pode usar o app. Ao <b>desativar</b>, a pessoa é desconectada na hora e não consegue mais entrar.</p>
+      <div class="cfilt">
+        <input id="cfBusca" placeholder="🔎 Buscar por nome ou usuário" autocomplete="off">
+        <select id="cfLoja"><option value="">Todas as lojas</option></select>
+        <select id="cfOrdem"><option value="loja">Separar por loja</option><option value="az">Ordem alfabética (A–Z)</option></select>
+      </div>
       <div class="list" id="colabList" style="max-height:none;gap:8px"></div>
       <form id="colabForm" style="margin-top:14px;border-top:1px solid #EEE9E1;padding-top:14px">
         <b style="font-size:14px">Novo colaborador</b>
@@ -571,15 +594,56 @@ async function renderColabs(){
         <button class="mini" style="background:var(--ok);color:#fff;border-color:var(--ok)" data-ap="${c.id}" data-ok="1">Aprovar</button>
         <button class="mini red" data-ap="${c.id}" data-ok="0">Recusar</button>
       </div>`).join("") : "";
-    box.innerHTML = pendHTML + list.filter(c => c.aprovado).map(c => `
-      <div class="colab ${c.ativo?"":"off"}" style="flex-wrap:wrap">
-        <div class="n"><b>${esc(c.nome)} ${c.admin?'<span class="pill-on" style="background:#FFF4CC;color:var(--red-dark)">GERENTE</span>':""}</b>
-          <span>${esc(c.usuario)} · ${esc(c.loja||"—")} · ${c.ultimo_acesso ? "último acesso "+new Date(c.ultimo_acesso).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "nunca entrou"}</span></div>
-        <span class="${c.ativo?"pill-on":"pill-off"}">${c.ativo?"ATIVO":"DESATIVADO"}</span>
-        <button class="mini" data-pw="${c.id}">Senha</button>
-        ${SESSION.usuario !== c.usuario ? `<button class="mini" data-gr="${c.id}" data-on="${c.admin?0:1}">${c.admin?"Tirar gerente":"Tornar gerente"}</button>` : ""}
-        ${c.id && SESSION.usuario !== c.usuario ? `<button class="mini ${c.ativo?"red":""}" data-tg="${c.id}" data-on="${c.ativo?0:1}">${c.ativo?"Desativar":"Reativar"}</button>` : ""}
-      </div>`).join("") || '<div class="colab">Nenhum colaborador.</div>';
+    window.__colabs = list.filter(c => c.aprovado);
+    window.__pendHTML = pendHTML;
+    const sel = $("cfLoja"), atual = sel.value;
+    const lojas = [...new Set(window.__colabs.map(c => c.loja || "Sem loja"))].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+    sel.innerHTML = '<option value="">Todas as lojas</option>' + lojas.map(l => `<option ${l===atual?"selected":""}>${esc(l)}</option>`).join("");
+    drawColabs();
+    return;
+  }catch(e){ box.innerHTML = `<div class="msg err">${esc(msgErro(e))}</div>`; }
+}
+function colabCard(c){
+  return `<div class="cb ${c.ativo?"":"inativo"}">
+    <div class="top"><b>${esc(c.nome)}</b>${c.admin?'<span class="pill-on" style="background:#FFF4CC;color:var(--red-dark)">GERENTE</span>':""}<span class="${c.ativo?"pill-on":"pill-off"}">${c.ativo?"ATIVO":"DESATIVADO"}</span></div>
+    <div class="user">@${esc(c.usuario)}</div>
+    <div class="acts">
+      <button class="mini" data-pw="${c.id}">Senha</button>
+      ${SESSION.usuario !== c.usuario ? `<button class="mini" data-gr="${c.id}" data-on="${c.admin?0:1}">${c.admin?"Tirar gerente":"Tornar gerente"}</button>` : ""}
+      ${c.id && SESSION.usuario !== c.usuario ? `<button class="mini ${c.ativo?"red":""}" data-tg="${c.id}" data-on="${c.ativo?0:1}">${c.ativo?"Desativar":"Reativar"}</button>` : ""}
+    </div></div>`;
+}
+const LOJAS_ABERTAS = new Set();
+function drawColabs(){
+  const box = $("colabList");
+  const q = $("cfBusca").value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const loja = $("cfLoja").value, ordem = $("cfOrdem").value;
+  const norm = t => (t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  let l = (window.__colabs||[]).filter(c => (!loja || (c.loja||"Sem loja")===loja) && (!q || norm(c.nome).includes(q) || norm(c.usuario).includes(q)));
+  l.sort((a,b) => a.nome.localeCompare(b.nome,"pt-BR"));
+  let html = "";
+  if (ordem === "loja"){
+    const grupos = {};
+    l.forEach(c => (grupos[c.loja||"Sem loja"] = grupos[c.loja||"Sem loja"] || []).push(c));
+    const abrirTudo = !!q || !!loja;   // buscando ou filtrando por loja: já mostra aberto
+    Object.keys(grupos).sort((a,b)=>a.localeCompare(b,"pt-BR")).forEach(g => {
+      const aberto = abrirTudo || LOJAS_ABERTAS.has(g);
+      html += `<div class="loja-g ${aberto?"open":""}" data-loja="${esc(g)}">
+        <button type="button" class="loja-h"><span class="nm">${esc(g)}</span><span class="qt">${grupos[g].length} ${grupos[g].length===1?"pessoa":"pessoas"}</span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="loja-b"><div>${grupos[g].map(colabCard).join("")}</div></div></div>`;
+    });
+  } else html = l.map(colabCard).join("");
+  box.innerHTML = (window.__pendHTML||"") + (html || '<div class="colab">Nenhum colaborador encontrado.</div>');
+  box.querySelectorAll(".loja-g .loja-h").forEach(h => h.onclick = () => {
+    const g = h.parentElement, nome = g.dataset.loja;
+    const abrir = !g.classList.contains("open");
+    g.classList.toggle("open", abrir);
+    if (abrir) LOJAS_ABERTAS.add(nome); else LOJAS_ABERTAS.delete(nome);
+  });
+  bindColabs(box);
+}
+function bindColabs(box){
     box.querySelectorAll("[data-tg]").forEach(b => b.onclick = () => {
       const on = b.dataset.on === "1";
       confirmBox(on ? "Reativar este colaborador?" : "Desativar este colaborador? Ele será desconectado na hora e não poderá mais entrar.", async () => {
@@ -602,7 +666,6 @@ async function renderColabs(){
         catch(e){ toast(msgErro(e)); }
       });
     });
-  }catch(e){ box.innerHTML = `<div class="msg err">${esc(msgErro(e))}</div>`; }
 }
 function novaSenhaColab(id){
   const d = $("dialog");
@@ -1309,6 +1372,7 @@ $("btnScan").onclick = startScan;
 $("btnStop").onclick = stopScan;
 $("btnTorch").onclick = toggleTorch;
 $("btnZoom").onclick = () => setZoom(!(zoomInfo && zoomInfo.on));
+$("cfBusca").oninput = drawColabs; $("cfLoja").onchange = drawColabs; $("cfOrdem").onchange = drawColabs;
 // já deixa o leitor carregado em segundo plano, pra primeira leitura ser rápida
 setTimeout(() => { getDetector().catch(()=>{}); }, 2500);
 $("photoInput").onchange = e => { scanPhoto(e.target.files[0]); e.target.value = ""; };
