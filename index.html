@@ -198,6 +198,12 @@
   .ctotal .tt{display:flex;justify-content:space-between;align-items:baseline;margin-top:8px;padding-top:10px;border-top:1px dashed #E3DFD8}
   .ctotal .tt span{font-weight:800}
   .ctotal .tt b{font-size:26px;font-weight:900;color:var(--red)}
+  .entrega{display:flex;align-items:center;gap:10px;margin-top:12px;background:var(--card);border-radius:16px;padding:12px 14px;font-weight:600;font-size:14px;cursor:pointer}
+  .entrega input{width:22px;height:22px;accent-color:var(--red)}
+  .entrega span{flex:1}
+  .ctotal .r.frete{color:var(--ink)}
+  .ctotal .r.gratis{color:var(--ok);font-weight:700}
+  .falta{margin-top:8px;background:var(--yellow-soft);color:var(--red-dark);border-radius:12px;padding:8px 12px;font-size:13px;font-weight:600;text-align:center}
   .cvazia{text-align:center;color:var(--muted);padding:40px 20px;background:var(--card);border-radius:18px}
   .cvazia svg{width:54px;height:54px;color:#E3DFD8;margin-bottom:8px}
   .toast{position:fixed;left:50%;bottom:calc(24px + var(--safe-bot));transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:14px;font-size:14px;z-index:40;max-width:90vw;text-align:center}
@@ -307,6 +313,7 @@
       <button class="mini red" id="cestaLimpar">Limpar</button>
     </div>
     <div class="hist" id="cestaList"></div>
+    <label class="entrega" id="entregaBox"><input type="checkbox" id="entregaChk"><span>🛵 Orçamento para entrega</span><small style="color:var(--muted);font-weight:500">grátis a partir de R$ 35</small></label>
     <div id="cestaTotal"></div>
     <button class="mini" id="cestaAvulso" style="margin-top:10px;width:100%;padding:12px;font-size:14px">＋ Adicionar item manual</button>
     <div class="row" style="margin-top:14px"><button class="bigbtn btn-red" id="cestaCopiar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copiar orçamento</button></div>
@@ -1316,6 +1323,10 @@ function showResult(code, item){
    CESTA (orçamento simplificado para o cliente)
    ========================================================= */
 const LS_CESTA = "fmp_cesta_v1";
+const ENTREGA_TAXA = 2.00, ENTREGA_GRATIS_A_PARTIR = 35.00;   // regra da entrega
+const LS_ENTREGA = "fmp_cesta_entrega";
+let ENTREGA = lsGet(LS_ENTREGA); if (ENTREGA === null) ENTREGA = true;
+function taxaEntrega(sub){ return !ENTREGA || !CESTA.length ? 0 : (sub >= ENTREGA_GRATIS_A_PARTIR ? 0 : ENTREGA_TAXA); }
 const CESTA_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h14l-1.4 9.1a2 2 0 0 1-2 1.7H8.4a2 2 0 0 1-2-1.7z"/><path d="M9 10l3-6 3 6"/><path d="M3 10h18"/><path d="M10 14v3M14 14v3"/></svg>';
 let CESTA = lsGet(LS_CESTA) || [];
 function salvaCesta(){ lsSet(LS_CESTA, CESTA); updCestaUI(); }
@@ -1336,7 +1347,8 @@ function cestaQtd(){ return CESTA.reduce((a,x)=>a+x.q,0); }
 function cestaTotal(){
   let total=0, cheio=0;
   CESTA.forEach(x => { const pr = precosCesta(x); if (pr.un!=null){ total += pr.un*x.q; cheio += (pr.de ?? pr.un)*x.q; } });
-  return { total, eco: Math.max(0, cheio-total) };
+  const taxa = taxaEntrega(total);
+  return { sub: total, taxa, total: total + taxa, eco: Math.max(0, cheio-total) };
 }
 function updCestaUI(){
   const n = cestaQtd(), b = $("cestaBadge");
@@ -1356,9 +1368,11 @@ function renderCesta(){
   const list = $("cestaList");
   if (!CESTA.length){
     list.innerHTML = `<div class="cvazia">${CESTA_ICON}<div><b>Cesta vazia</b></div><div style="font-size:13px;margin-top:4px">Leia um produto e toque em <b>Adicionar à cesta</b>.</div></div>`;
+    $("entregaBox").classList.add("hidden");
     $("cestaTotal").innerHTML = ""; ["cestaCopiar","cestaImg"].forEach(id => { $(id).disabled = true; $(id).style.opacity=.5; }); return;
   }
   ["cestaCopiar","cestaImg"].forEach(id => { $(id).disabled = false; $(id).style.opacity=1; });
+  $("entregaBox").classList.remove("hidden");
   list.innerHTML = CESTA.map((x,i) => {
     const pr = precosCesta(x);
     return `<div class="ci">
@@ -1369,10 +1383,16 @@ function renderCesta(){
         <div class="sub">${fmt(pr.un!=null ? pr.un*x.q : null)}</div></div></div>`;
   }).join("");
   const t = cestaTotal();
+  $("entregaChk").checked = ENTREGA;
+  const linhaEntrega = !ENTREGA ? "" : (t.taxa > 0
+      ? `<div class="r frete"><span>Taxa de entrega</span><span>+ ${fmt(t.taxa)}</span></div>`
+      : `<div class="r gratis"><span>Entrega</span><span>GRÁTIS 🎉</span></div>`);
+  const falta = ENTREGA && t.taxa > 0 ? `<div class="falta">Faltam <b>${fmt(ENTREGA_GRATIS_A_PARTIR - t.sub)}</b> para a entrega sair grátis</div>` : "";
   $("cestaTotal").innerHTML = `<div class="ctotal">
-    <div class="r"><span>${cestaQtd()} ${cestaQtd()===1?"item":"itens"}</span><span></span></div>
+    <div class="r"><span>${cestaQtd()} ${cestaQtd()===1?"item":"itens"}</span><span>${fmt(t.sub)}</span></div>
     ${t.eco>0.004?`<div class="r eco"><span>Economia na Black Friday</span><span>− ${fmt(t.eco)}</span></div>`:""}
-    <div class="tt"><span>Total</span><b>${fmt(t.total)}</b></div></div>`;
+    ${linhaEntrega}
+    <div class="tt"><span>Total</span><b>${fmt(t.total)}</b></div>${falta}</div>`;
   list.querySelectorAll("[data-inc]").forEach(b => b.onclick = () => { CESTA[+b.dataset.inc].q++; salvaCesta(); renderCesta(); });
   list.querySelectorAll("[data-dec]").forEach(b => b.onclick = () => { const x = CESTA[+b.dataset.dec]; if (x.q>1){ x.q--; salvaCesta(); renderCesta(); } else removerItem(+b.dataset.dec); });
   list.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => removerItem(+b.dataset.rm));
@@ -1389,8 +1409,13 @@ function textoOrcamento(){
     linhas.push(l);
   });
   const t = cestaTotal();
+  if (ENTREGA){
+    linhas.push("", `Subtotal: ${fmt(t.sub)}`);
+    linhas.push(t.taxa > 0 ? `🛵 Taxa de entrega: ${fmt(t.taxa)}` : `🛵 Entrega: *GRÁTIS*`);
+  }
   linhas.push("", `*TOTAL: ${fmt(t.total)}*`);
   if (t.eco > 0.004) linhas.push(`Você economiza ${fmt(t.eco)} 🔥`);
+  if (ENTREGA && t.taxa > 0) linhas.push(`_Comprando a partir de ${fmt(ENTREGA_GRATIS_A_PARTIR)}, a entrega é grátis._`);
   linhas.push("", validadeTxt());
   return linhas.join("\n");
 }
@@ -1437,7 +1462,7 @@ async function gerarImagem(){
   const itens = CESTA.map(x => ({x, pr: precosCesta(x)}));
   const t = cestaTotal();
   const linhaH = it => it.pr.de!=null || it.x.q>1 ? 62 : 50;
-  const H = 150 + 56 + itens.reduce((a,it)=>a+linhaH(it),0) + 24 + (t.eco>0.004?150:110) + 20;
+  const H = 150 + 56 + itens.reduce((a,it)=>a+linhaH(it),0) + 24 + (t.eco>0.004?150:110) + 20 + (ENTREGA?26:0);
   const cv = document.createElement("canvas"); cv.width = W*S; cv.height = H*S;
   const c = cv.getContext("2d"); c.scale(S,S);
   const F = (w,sz) => `${w} ${sz}px Poppins, Arial, sans-serif`;
@@ -1473,13 +1498,21 @@ async function gerarImagem(){
   });
   y = 160 + cardH + 14;
   // total
-  const th = t.eco>0.004 ? 118 : 80;
+  const extra = ENTREGA ? 26 : 0;
+  const th = (t.eco>0.004 ? 118 : 80) + extra;
   c.fillStyle = "#A50E13"; roundRect(c, pad-8, y, W-2*(pad-8), th, 18); c.fill();
+  if (ENTREGA){
+    c.textAlign = "left"; c.fillStyle = "#fff"; c.font = F(500,14);
+    c.fillText(t.taxa > 0 ? "Taxa de entrega" : "Entrega", pad+10, y+28);
+    c.textAlign = "right"; c.font = F(800,14); c.fillStyle = t.taxa > 0 ? "#fff" : "#FFC400";
+    c.fillText(t.taxa > 0 ? "+ " + fmt(t.taxa) : "GRÁTIS", W-pad-10, y+28);
+    y += extra;
+  }
   c.textAlign = "left"; c.fillStyle = "#fff"; c.font = F(700,18); c.fillText("TOTAL", pad+10, y+48);
   c.textAlign = "right"; c.fillStyle = "#FFC400"; c.font = F(900,34); c.fillText(fmt(t.total), W-pad-10, y+52);
   if (t.eco>0.004){ c.fillStyle = "#FFC400"; roundRect(c, pad+6, y+70, W-2*pad-12, 34, 10); c.fill();
     c.fillStyle = "#A50E13"; c.textAlign = "center"; c.font = F(800,15); c.fillText(`Você economiza ${fmt(t.eco)} 🔥`, W/2, y+93); }
-  y += th + 26;
+  y += th - extra + 26;
   c.fillStyle = "#8A817A"; c.textAlign = "center"; c.font = F(500,12);
   c.fillText(validadeTxt().replace(/_/g,""), W/2, y);
   return new Promise(r => cv.toBlob(r, "image/png"));
@@ -1641,6 +1674,7 @@ $("cestaMais").onclick = () => { show("viewScan"); startScan(); };
 $("cestaCopiar").onclick = copiarOrcamento;
 $("cestaImg").onclick = enviarImagem;
 $("cestaAvulso").onclick = itemAvulso;
+$("entregaChk").onchange = e => { ENTREGA = e.target.checked; lsSet(LS_ENTREGA, ENTREGA); renderCesta(); updCestaUI(); };
 $("cestaLimpar").onclick = () => { if (!CESTA.length) return; confirmBox("Esvaziar a cesta?", () => { CESTA = []; salvaCesta(); renderCesta(); }); };
 $("cfBusca").oninput = drawColabs; $("cfLoja").onchange = drawColabs; $("cfOrdem").onchange = drawColabs;
 // já deixa o leitor carregado em segundo plano, pra primeira leitura ser rápida
