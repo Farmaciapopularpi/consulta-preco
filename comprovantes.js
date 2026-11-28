@@ -1,0 +1,585 @@
+/* Motor de conciliação PIX (Sistema LinksBig x Itaú x Rede) + comprovantes */
+const ENG = (() => {
+const r2 = v => Math.round(v * 100) / 100;
+const fixRef = (X, ws) => { // Itaú vem com dimensão errada
+  let maxR = 0, maxC = 0;
+  for (const k in ws) { if (k[0] === '!') continue; const c = X.utils.decode_cell(k); if (c.r > maxR) maxR = c.r; if (c.c > maxC) maxC = c.c; }
+  ws['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: maxR, c: maxC } });
+};
+const rowsOf = (X, buf) => { const wb = X.read(buf, { type: 'array' }); const ws = wb.Sheets[wb.SheetNames[0]]; fixRef(X, ws); return X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }); };
+const isNA = v => v === null || v === undefined || v === '' || (typeof v === 'number' && isNaN(v));
+const fracMin = v => { // número serial excel ou string HH:MM:SS -> minutos do dia
+  if (typeof v === 'number') { const f = v - Math.floor(v); return Math.round(f * 86400) / 60; }
+  const m = String(v).match(/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/); if (!m) return null;
+  return +m[1] * 60 + +m[2] + (+(m[3] || 0)) / 60;
+};
+const serialDate = v => { if (typeof v !== 'number') { const m = String(v).match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; } const d = new Date(Math.round((Math.floor(v) - 25569) * 864e5)); return d.toISOString().slice(0, 10); };
+const hm = m => m == null ? '' : String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.floor(m % 60)).padStart(2, '0');
+const hms = m => m == null ? '' : hm(m) + ':' + String(Math.round((m * 60) % 60) % 60).padStart(2, '0');
+
+function detect(rows) {
+  const txt = rows.slice(0, 12).map(r => r.join(' ')).join(' ').toUpperCase();
+  if (txt.includes('VENDAS POR TIPO DE PAGAMENTO')) return 'sistema';
+  if (txt.includes('HORA DA VENDA') && txt.includes('MODALIDADE')) return 'rede';
+  if (txt.includes('LANÇAMENTOS') || txt.includes('LANCAMENTOS') || txt.includes('AGÊNCIA')) return 'itau';
+  return null;
+}
+
+function parseSistema(raw, LEIT) {
+  const rows = [], sub = {}, outros = []; let cur = null, data = null;
+  raw.forEach((r, i) => {
+    if (typeof r[0] === 'string' && r[0].startsWith('Nome da Filial')) { cur = r[0].split('POPULAR ')[1].trim(); return; }
+    if (cur === null) return;
+    if (!isNA(r[4]) && !isNA(r[8])) {
+      if (String(r[7]).trim().toUpperCase() === 'PIX') {
+        data = data || serialDate(r[4]);
+        rows.push({ loja: cur, min: fracMin(r[4]), data: serialDate(r[4]), lanc: parseInt(r[5]), tipo: isNA(r[2]) ? 'BALCÃO' : 'TELE ENTREGA', valor: r2(+r[8]), linha: i + 1 });
+      } else outros.push([cur, i + 1, r[7], r[8]]);
+    } else if (isNA(r[4]) && !isNA(r[8]) && !(cur in sub)) sub[cur] = r2(+r[8]);
+  });
+  for (const l of Object.keys(sub).sort()) {
+    const q = rows.filter(x => x.loja === l), t = r2(q.reduce((a, b) => a + b.valor, 0));
+    LEIT.push(['Sistema', l, 'Vendas PIX lidas', q.length, t, sub[l], Math.abs(t - sub[l]) < 0.005 ? 'OK' : 'DIFERENÇA NA LEITURA']);
+  }
+  for (const o of outros) LEIT.push(['Sistema', o[0], `Linha ${o[1]} não é PIX (${o[2]})`, 1, o[3], null, 'IGNORADA']);
+  return { s: rows, sub, data };
+}
+
+function parseItau(raw, LEIT) {
+  const h = raw.findIndex(r => String(r[0] ?? '').trim() === 'Data');
+  const b = [];
+  for (let k = h + 1; k < raw.length; k++) {
+    const r = raw[k]; if (isNA(r[1])) continue;
+    b.push({ data: serialDate(r[0]), lanc: String(r[1]), nome: String(r[2] ?? ''), doc: String(r[3] ?? ''), valor: r2(+r[4]), linha: k + 1 });
+  }
+  const cls = r => { const L = r.lanc.toUpperCase();
+    if (L.startsWith('PIX') && r.doc.startsWith('14.952.026')) return 'Transferência entre lojas';
+    if (L.startsWith('PIX')) return 'PIX cliente';
+    if (L.startsWith('RECEBIMENTO REDE')) return 'Liquidação cartões Rede';
+    if (L.startsWith('RECEBIMENTOS') && r.doc.startsWith('14.952.026')) return 'Transferência entre lojas';
+    return 'OUTRO (não classificado)'; };
+  b.forEach(r => r.classe = cls(r));
+  const g = {}; b.forEach(r => (g[r.classe] = g[r.classe] || []).push(r));
+  for (const c of Object.keys(g).sort()) LEIT.push(['Itaú', '-', c, g[c].length, r2(g[c].reduce((a, x) => a + x.valor, 0)), null, c.startsWith('OUTRO') ? 'CONFERIR' : 'OK']);
+  LEIT.push(['Itaú', '-', 'TOTAL de linhas lidas', b.length, r2(b.reduce((a, x) => a + x.valor, 0)), null, 'OK']);
+  return { b, bp: b.filter(r => r.classe === 'PIX cliente') };
+}
+
+function parseRede(raw, LEIT) {
+  const hi = raw.findIndex(r => r.some(c => String(c ?? '').trim().toLowerCase() === 'hora da venda'));
+  const H = raw[hi].map(c => String(c ?? '').trim().toLowerCase()); const ix = n => H.indexOf(n);
+  const rd = [];
+  for (let k = hi + 1; k < raw.length; k++) {
+    const r = raw[k]; const v = r[ix('valor da venda original')]; if (isNA(v)) continue;
+    const cnpj = String(r[ix('cnpj')]).replace(/\D/g, '');
+    rd.push({ loja: 'LOJA ' + parseInt(cnpj.slice(-6, -2)), min: fracMin(r[ix('hora da venda')]), data: serialDate(r[ix('data da venda')]), st: String(r[ix('status da venda')]), v: r2(+v),
+      maq: String(r[ix('código da maquininha')]), mod: String(r[ix('modalidade')]).toLowerCase(), idt: String(r[ix('id transação')] ?? ''), linha: k + 1 });
+  }
+  const g = {}; rd.forEach(r => { const k = r.loja + '|' + r.st; (g[k] = g[k] || []).push(r); });
+  for (const k of Object.keys(g).sort()) { const [l, st] = k.split('|'); LEIT.push(['Rede', l, 'PIX maquininha ' + st, g[k].length, r2(g[k].reduce((a, x) => a + x.v, 0)), null, 'OK']); }
+  return { rd, rp: rd.filter(r => r.st === 'pago' && r.mod === 'pix') };
+}
+
+function interp(x, xp, fp) { if (!xp.length) return 0; if (x <= xp[0]) return fp[0]; if (x >= xp[xp.length - 1]) return fp[fp.length - 1];
+  let i = 1; while (xp[i] < x) i++; const t = (x - xp[i - 1]) / (xp[i] - xp[i - 1]); return fp[i - 1] + t * (fp[i] - fp[i - 1]); }
+function rollMed(a, w) { const h = Math.floor(w / 2); return a.map((_, i) => { const s = a.slice(Math.max(0, i - h), Math.min(a.length, i + h + 1)).sort((x, y) => x - y); const n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; }); }
+
+function estimarHora(s, bp) {
+  const cnt = (arr, f) => { const m = new Map(); arr.forEach(x => m.set(f(x), (m.get(f(x)) || 0) + 1)); return m; };
+  const vs = cnt(s, x => x.valor), vb = cnt(bp, x => x.valor);
+  const firstS = new Map(); s.forEach(x => { if (!firstS.has(x.valor)) firstS.set(x.valor, x.min); });
+  const anc = [];
+  for (const [v, c] of vs) if (c === 1 && vb.get(v) === 1 && v > 0) anc.push([bp.findIndex(x => x.valor === v), firstS.get(v)]);
+  anc.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const P = anc.map(a => a[0]), T = rollMed(anc.map(a => a[1]), 5);
+  bp.forEach((x, j) => x.est = interp(j, P, T));
+}
+
+/* Húngaro (e-maxx) n<=m, custo mínimo */
+function hungarian(A, n, m) {
+  const u = new Float64Array(n + 1), v = new Float64Array(m + 1), p = new Int32Array(m + 1), way = new Int32Array(m + 1);
+  for (let i = 1; i <= n; i++) {
+    p[0] = i; let j0 = 0; const minv = new Float64Array(m + 1).fill(Infinity), used = new Uint8Array(m + 1);
+    do { used[j0] = 1; const i0 = p[j0]; let delta = Infinity, j1 = 0; const row = A[i0 - 1];
+      for (let j = 1; j <= m; j++) if (!used[j]) { const cur = row[j - 1] - u[i0] - v[j]; if (cur < minv[j]) { minv[j] = cur; way[j] = j0; } if (minv[j] < delta) { delta = minv[j]; j1 = j; } }
+      for (let j = 0; j <= m; j++) if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta;
+      j0 = j1; } while (p[j0] !== 0);
+    do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0);
+  }
+  return p; // p[j] = linha (1-based) atribuída à coluna j
+}
+
+function combos2(arr, f) { for (let a = 0; a < arr.length; a++) for (let b = a + 1; b < arr.length; b++) if (f(arr[a], arr[b]) === false) return; }
+
+function conciliar({ sis, itau, rede }) {
+  const LEIT = [];
+  const S = parseSistema(sis, LEIT), I = parseItau(itau, LEIT), R = parseRede(rede, LEIT);
+  const s = S.s, bp = I.bp, rp = R.rp;
+  estimarHora(s, bp);
+  const NAO = 100, INF = 1e6;
+  const pos = s.map((x, i) => i).filter(i => s[i].valor > 0);
+  const cols = bp.map((_, j) => ['I', j]).concat(rp.map((_, k) => ['R', k]));
+  const C = pos.map(i => { const r = s[i]; const tl = r.tipo === 'TELE ENTREGA' ? 180 : 90;
+    return cols.map(([src, j]) => { let v, dt, tl2;
+      if (src === 'I') { v = bp[j].valor; dt = Math.abs(bp[j].est - r.min); tl2 = tl; }
+      else { if (rp[j].loja !== r.loja) return INF; v = rp[j].v; dt = Math.abs(rp[j].min - r.min); tl2 = 120; }
+      const d = r2(v - r.valor); let cv;
+      if (d === 0) cv = 0; else if (d > 0 && d <= 1) cv = 10 + d * 10; else if (d < 0 && d >= -1) cv = 30 + Math.abs(d) * 20; else return INF;
+      if (d < 0 && dt > tl2) return INF;
+      const ct = Math.min(dt, 300) / 10 + (dt > tl2 ? 50 : 0);
+      return cv + ct - (src === 'R' ? 2 : 0) + 2; }); });
+  const n = pos.length, A = C.map(row => row.concat(new Array(n).fill(NAO))), m = cols.length + n;
+  const p = hungarian(A, n, m);
+  s.forEach(x => { x.fonte = null; x.ref = null; x.status = x.valor < 0 ? 'ESTORNO NO SISTEMA' : null; x.dif = 0; });
+  const usedI = new Set(), usedR = new Set();
+  for (let jj = 1; jj <= m; jj++) {
+    if (!p[jj] || jj > cols.length) continue; const a = p[jj] - 1, i = pos[a], [src, j] = cols[jj - 1], r = s[i];
+    if (C[a][jj - 1] >= INF) continue;
+    const val = src === 'I' ? bp[j].valor : rp[j].v, dt = Math.abs((src === 'I' ? bp[j].est : rp[j].min) - r.min), d = r2(val - r.valor);
+    const tl = src === 'I' ? (r.tipo === 'TELE ENTREGA' ? 180 : 90) : 120; let st;
+    if (dt > tl) st = 'CONFERIR: PIX EM HORÁRIO DISTANTE'; else if (d < 0) st = 'PAGO A MENOS';
+    else if (src === 'R') st = d === 0 ? 'OK - MAQUININHA REDE' : 'OK - MAQUININHA REDE (ARREDONDOU)';
+    else st = d === 0 ? 'OK' : 'OK - CLIENTE ARREDONDOU';
+    Object.assign(r, { fonte: src, ref: j, status: st, dif: d }); (src === 'I' ? usedI : usedR).add(j);
+  }
+  let fI = bp.map((_, j) => j).filter(j => !usedI.has(j));
+  s.forEach(r => { if (r.status) return; let best = null;
+    combos2(fI.filter(j => Math.abs(bp[j].est - r.min) <= 120), (j1, j2) => { const d = r2(bp[j1].valor + bp[j2].valor - r.valor); if (d >= 0 && d <= 1 && (!best || d < best[0])) best = [d, j1, j2]; });
+    if (best) { const [d, j1, j2] = best; fI = fI.filter(j => j !== j1 && j !== j2); usedI.add(j1); usedI.add(j2); Object.assign(r, { status: 'CONFERIR: PAGO EM 2 PIX', fonte: 'I2', ref: [j1, j2], dif: d }); } });
+  const miss = s.map((_, i) => i).filter(i => !s[i].status);
+  combos2(miss, (i1, i2) => { if (s[i1].status || s[i2].status || s[i1].loja !== s[i2].loja || Math.abs(s[i1].min - s[i2].min) > 30) return;
+    const tot = r2(s[i1].valor + s[i2].valor);
+    for (const j of fI) { const d = r2(bp[j].valor - tot); if (d >= 0 && d <= 1 && Math.abs(bp[j].est - s[i1].min) <= 120) {
+      for (const i of [i1, i2]) Object.assign(s[i], { status: 'CONFERIR: 2 VENDAS NUM PIX SÓ', fonte: 'I', ref: j, dif: 0 });
+      fI = fI.filter(x => x !== j); usedI.add(j); break; } } });
+  s.forEach(r => { if (!r.status) r.status = 'SEM PIX NO BANCO'; });
+  // ligação PIX -> venda (para os comprovantes)
+  bp.forEach(x => x.vendas = []); rp.forEach(x => x.vendas = []);
+  s.forEach((r, i) => { if (r.fonte === 'I') bp[r.ref].vendas.push(i); else if (r.fonte === 'R') rp[r.ref].vendas.push(i); else if (r.fonte === 'I2') r.ref.forEach(j => bp[j].vendas.push(i)); });
+  const fB = bp.filter((_, j) => !usedI.has(j)), fR = rp.filter((_, j) => !usedR.has(j));
+  const sumv = a => r2(a.reduce((t, x) => t + x, 0));
+  LEIT.push(['Fechamento', '-', 'PIX Itaú de clientes: ligados a vendas + sem venda', usedI.size + fB.length, sumv(bp.map(x => x.valor)), sumv(bp.map(x => x.valor)), usedI.size + fB.length === bp.length ? 'OK' : 'ERRO']);
+  LEIT.push(['Fechamento', '-', 'PIX Rede pagos: ligados a vendas + sem venda', usedR.size + fR.length, sumv(rp.map(x => x.v)), sumv(rp.map(x => x.v)), usedR.size + fR.length === rp.length ? 'OK' : 'ERRO']);
+  LEIT.push(['Fechamento', '-', 'Vendas PIX do sistema com situação definida', s.filter(x => x.status).length, sumv(s.map(x => x.valor)), sumv(Object.values(S.sub)), s.every(x => x.status) ? 'OK' : 'ERRO']);
+  return { s, bp, rp, rd: R.rd, b: I.b, fB, fR, LEIT, data: S.data };
+}
+
+/* ===== COMPROVANTES x BANCO x VENDAS ===== */
+const norm = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+function nomeParecido(a, b) { // 0..1
+  const A = norm(a).split(' ').filter(w => w.length > 2), B = new Set(norm(b).split(' ').filter(w => w.length > 2));
+  if (!A.length || !B.size) return 0; return A.filter(w => B.has(w)).length / Math.min(A.length, B.size);
+}
+const digits = t => String(t || '').replace(/\D/g, '');
+
+/* cps: [{id, vendedor, vendedorNome, loja, valor, data (AAAA-MM-DD), hora (HH:MM[:SS]), pagador, cpf, e2e, lanc, hash, recebedorDoc, criadoEm}] */
+function cruzarComprovantes(res, cps) {
+  const { s, bp, rp, data } = res;
+  const out = cps.map(c => ({ ...c, min: c.hora ? fracMin(c.hora) : null, status: null, obs: [...(c.alertas || [])], pix: null, vendas: [] }));
+  // 1) duplicados (mesmo arquivo, mesmo ID, ou mesmo valor+data+hora+pagador)
+  const seen = new Map();
+  [...out].sort((a, b) => (a.criadoEm || 0) - (b.criadoEm || 0)).forEach(c => {
+    const keys = [];
+    if (c.hash) keys.push('h' + c.hash);
+    if (c.e2e) keys.push('e' + String(c.e2e).toUpperCase());
+    if (c.valor && c.data && c.hora) keys.push(`v${c.valor}|${c.data}|${String(c.hora).slice(0, 5)}|${norm(c.pagador)}`);
+    const k = keys.find(k => seen.has(k));
+    if (k) { const o = seen.get(k); c.status = 'DUPLICADO'; c.obs.push(`Igual ao comprovante de ${o.vendedorNome} (${o.data ? o.data.split('-').reverse().join('/') : ''} ${o.hora || ''}, R$ ${fmt(o.valor)})`); c.dupDe = o.id; }
+    else keys.forEach(k => seen.set(k, c));
+  });
+  // 2) recebedor
+  out.forEach(c => { const d = digits(c.recebedorDoc); if (d && d.length >= 8 && !d.startsWith('14952026')) c.obs.push('Recebedor do comprovante não é a farmácia (' + c.recebedorDoc + ')'); });
+  // 3) casamento comprovante -> PIX (Itaú ou Rede), só do dia importado
+  const fora = out.filter(c => !c.status && c.data && data && c.data !== data);
+  fora.forEach(c => { c.status = 'FORA DO DIA IMPORTADO'; });
+  const cand = out.filter(c => !c.status);
+  const cols = bp.map((_, j) => ['I', j]).concat(rp.map((_, k) => ['R', k]));
+  const INF = 1e6, NAO = 200;
+  const C = cand.map(c => cols.map(([src, j]) => {
+    const x = src === 'I' ? bp[j] : rp[j], v = src === 'I' ? x.valor : x.v;
+    if (Math.abs(r2(v - c.valor)) > 0.009) return INF;
+    let cost = 5;
+    if (c.min != null) { const t = src === 'I' ? x.est : x.min, dt = Math.abs(t - c.min); if (src === 'R' && dt > 10) return INF; cost += Math.min(dt, 600) / (src === 'I' ? 15 : 2); }
+    if (src === 'I' && c.pagador) { const np = nomeParecido(c.pagador, x.nome); cost += np >= 0.5 ? -4 : 6; }
+    if (src === 'I' && c.cpf) { const a = digits(c.cpf), b = digits(x.doc); if (a.length >= 3 && b.length >= 3) cost += (b.includes(a.slice(3, 9)) || a.includes(b.slice(3, 9))) ? -3 : 4; }
+    if (src === 'R' && c.loja && x.loja !== c.loja) cost += 15;
+    if (c.lanc) { const vi = s.findIndex(q => String(q.lanc) === String(c.lanc)); if (vi >= 0 && x.vendas.includes(vi)) cost -= 10; }
+    return cost; }));
+  const n = cand.length;
+  if (n) {
+    const A = C.map(row => row.concat(new Array(n).fill(NAO))), m = cols.length + n, p = hungarian(A, n, m);
+    for (let jj = 1; jj <= cols.length; jj++) { if (!p[jj]) continue; const a = p[jj] - 1; if (C[a][jj - 1] >= INF) continue; const [src, j] = cols[jj - 1]; cand[a].pix = { src, j }; }
+  }
+  // 4) situação de cada comprovante
+  const lancIdx = new Map(s.map((q, i) => [String(q.lanc), i]));
+  cand.forEach(c => {
+    if (!c.pix) {
+      c.status = 'SEM PIX NO BANCO';
+      const quase = bp.filter(x => Math.abs(x.valor - c.valor) <= 1 && x.valor !== c.valor).length + rp.filter(x => Math.abs(x.v - c.valor) <= 1 && x.v !== c.valor).length;
+      c.obs.push(quase ? 'Nenhum PIX com esse valor exato no extrato (há PIX com valor parecido: conferir leitura)' : 'Nenhum PIX com esse valor no extrato Itaú nem na Rede');
+      if (c.lanc && lancIdx.has(String(c.lanc))) c.vendas = [lancIdx.get(String(c.lanc))];
+      return; }
+    const x = c.pix.src === 'I' ? bp[c.pix.j] : rp[c.pix.j];
+    c.pixInfo = c.pix.src === 'I' ? { fonte: 'Itaú', nome: x.nome, doc: x.doc, hora: '~' + hm(x.est), linha: x.linha, valor: x.valor } : { fonte: 'Rede ' + x.loja, nome: 'Maquininha ' + x.maq, doc: '', hora: hms(x.min), linha: x.linha, valor: x.v };
+    let vs = x.vendas.slice();
+    if (c.lanc && lancIdx.has(String(c.lanc))) { const vi = lancIdx.get(String(c.lanc)); if (!vs.includes(vi)) { c.obs.push(`Nº de venda informado (${c.lanc}) não é a venda ligada a este PIX`); vs = [vi]; } }
+    else if (c.lanc) c.obs.push(`Nº de venda informado (${c.lanc}) não existe no relatório do LinksBig`);
+    c.vendas = vs;
+    if (!vs.length) { c.status = 'PIX SEM VENDA NO SISTEMA'; c.obs.push('O PIX caiu, mas nenhuma venda PIX foi ligada a ele (venda lançada em outra forma de pagamento?)'); return; }
+    const tot = r2(vs.reduce((t, i) => t + s[i].valor, 0)), d = r2(c.valor - tot);
+    if (vs.some(i => s[i].loja !== c.loja) && c.loja) c.obs.push('Venda de outra loja (' + [...new Set(vs.map(i => s[i].loja))].join(', ') + ')');
+    if (d < -0.009) { c.status = 'VALOR MENOR QUE A VENDA'; c.obs.push(`Comprovante R$ ${fmt(c.valor)} x venda R$ ${fmt(tot)}`); }
+    else if (d > 1) { c.status = 'VALOR MAIOR QUE A VENDA'; c.obs.push(`Comprovante R$ ${fmt(c.valor)} x venda R$ ${fmt(tot)}`); }
+    else c.status = c.obs.length ? 'OK COM OBSERVAÇÃO' : 'OK';
+  });
+  // 5) marcação na venda
+  s.forEach(q => q.comprovantes = []);
+  out.forEach(c => { if (c.status !== 'DUPLICADO') c.vendas.forEach(i => s[i].comprovantes.push(c)); });
+  return out;
+}
+const fmt = v => v == null || v === '' ? '' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/* ===== LEITURA DE TEXTO DE COMPROVANTE (PDF com texto) ===== */
+function lerTexto(t) {
+  const T = String(t).replace(/ /g, ' ');
+  const o = {};
+  const vals = [...T.matchAll(/R\$\s*([\d.]{1,9},\d{2})/g)].map(m => +m[1].replace(/\./g, '').replace(',', '.'));
+  if (vals.length) o.valor = vals[0];
+  const MES = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
+  let m = T.match(/(\d{2})\/(\d{2})\/(\d{2,4})/);
+  if (m) o.data = `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2]}-${m[1]}`;
+  else if ((m = T.match(/(\d{1,2})\s*(?:de\s*)?(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?\s*(?:de\s*)?(\d{4})/i))) o.data = `${m[3]}-${String(MES[m[2].toLowerCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  m = T.match(/(?:^|\D)([01]\d|2[0-3])[:h]([0-5]\d)(?::([0-5]\d))?/); if (m) o.hora = `${m[1]}:${m[2]}${m[3] ? ':' + m[3] : ''}`;
+  m = T.match(/\b(E\d{8}[A-Za-z0-9]{23})\b/); if (m) o.e2e = m[1];
+  m = T.match(/(?:pagador|origem|quem pagou|\bde\b)[\s:]*\n?\s*(?:nome[\s:]*)?([A-ZÀ-Ú][A-Za-zÀ-ú]+(?: [A-Za-zÀ-ú]+){1,5})/i); if (m) o.pagador = m[1].trim();
+  return o;
+}
+
+return { rowsOf, detect, conciliar, cruzarComprovantes, lerTexto, hm, hms, fmt, r2, norm };
+})();
+
+/* =========================================================
+   ABA COMPROVANTES PIX
+   Colaborador anexa o comprovante (print, foto ou PDF); o app lê valor,
+   data e hora no próprio celular (pdf.js / Tesseract) e envia ao Supabase.
+   Gerente (⚙) vê todos e cruza com LinksBig + extrato Itaú + Rede.
+   ========================================================= */
+(function(){
+const CP = {};
+/* Loja do app (cidade) -> loja dos relatórios (CNPJ final 000N). PREENCHER com o Romeu. */
+const LOJA_MAP = { "Valença": "LOJA 1", "Novo Oriente": "LOJA 2", "Pimenteiras": "LOJA 3", "Inhuma": "LOJA 4", "Ipiranga": "LOJA 5" };
+const lojaRel = l => LOJA_MAP[l] || l;
+const TESS_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+const PDF_URL = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js";
+const PDF_WORKER = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+const XLSX_URL = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+const money = v => ENG.fmt(v);
+const dBR = d => d ? String(d).slice(0,10).split("-").reverse().join("/") : "";
+const hojeISO = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0,10); };
+
+/* ---------- estilos e telas ---------- */
+document.head.insertAdjacentHTML("beforeend", `<style>
+.cp-card{background:#fff;border-radius:18px;padding:16px;box-shadow:0 4px 18px rgba(0,0,0,.06);margin-bottom:14px}
+.cp-card h3{margin:0 0 6px;font-size:17px;font-weight:800}
+.cp-card p{margin:0 0 10px;color:var(--muted);font-size:13.5px}
+.cp-drop{border:2px dashed #E3DFD8;border-radius:16px;padding:20px;text-align:center;display:block;cursor:pointer}
+.cp-drop b{display:block;font-size:16px;color:var(--red)}
+.cp-drop span{font-size:13px;color:var(--muted)}
+.cp-prev{display:flex;gap:12px;align-items:flex-start;margin-top:12px}
+.cp-prev img{width:110px;max-height:220px;object-fit:contain;border-radius:10px;border:1px solid #E3DFD8;flex:none;background:#fafafa}
+.cp-f{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:1;min-width:0}
+.cp-f label{display:flex;flex-direction:column;font-size:12px;font-weight:600;color:var(--muted);gap:3px;min-width:0}
+.cp-f label.w{grid-column:1/-1}
+.cp-f input,.cp-f select,.cp-sel{width:100%;padding:10px;border-radius:10px;border:1.5px solid #E3DFD8;font-size:15px;font-family:inherit;background:#fff;min-width:0}
+.cp-msg{font-size:13px;padding:9px 11px;border-radius:10px;background:var(--yellow-soft);color:var(--red-dark);margin-top:8px}
+.cp-msg.ok{background:#E3F4E8;color:var(--ok)}
+.cp-item{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid #F0ECE6}
+.cp-item .g{flex:1;min-width:0}
+.cp-item .v{font-weight:800}
+.cp-item small{color:var(--muted);display:block;font-size:12px}
+.cp-th{width:38px;height:52px;border-radius:6px;background:#F0ECE6;object-fit:cover;flex:none;cursor:zoom-in}
+.cp-chip{display:inline-block;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.cp-ok{background:#E3F4E8;color:#118A3E}.cp-bad{background:#FDE3E1;color:#A50E13}.cp-warn{background:#FFF4CC;color:#8A5A00}.cp-mut{background:#F0ECE6;color:#6B6B75}
+.cp-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:10px 0}
+.cp-tile{border:1.5px solid #E3DFD8;border-radius:12px;padding:8px 10px;background:#fff;text-align:left}
+.cp-tile b{display:block;font-size:22px}.cp-tile span{font-size:11.5px;color:var(--muted)}
+.cp-tile.on{border-color:var(--red)}
+.cp-tw{overflow-x:auto;margin-top:8px}
+.cp-tw table{border-collapse:collapse;width:100%;font-size:12.5px}
+.cp-tw th{text-align:left;font-size:11px;color:var(--muted);padding:6px;border-bottom:1.5px solid #E3DFD8;white-space:nowrap}
+.cp-tw td{padding:6px;border-bottom:1px solid #F0ECE6;vertical-align:top}
+.cp-n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cp-slots{display:grid;grid-template-columns:1fr;gap:6px;margin:10px 0}
+.cp-slot{font-size:13px;padding:8px 10px;border-radius:10px;border:1.5px solid #E3DFD8}
+.cp-slot.ok{border-color:var(--ok);background:#E3F4E8}
+.cp-zoom{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:50;display:grid;place-items:center;padding:16px}
+.cp-zoom img{max-width:100%;max-height:90vh;border-radius:8px}
+.cp-spin{display:inline-block;width:14px;height:14px;border:2px solid #E3DFD8;border-top-color:var(--red);border-radius:50%;animation:cpsp .8s linear infinite;vertical-align:-2px}
+@keyframes cpsp{to{transform:rotate(360deg)}}
+</style>`);
+
+const app = document.querySelector(".app");
+app.insertAdjacentHTML("beforeend", `
+<main id="viewComp" class="hidden">
+  <div class="cp-card">
+    <h3>Comprovante PIX</h3>
+    <p>Anexe o print da tela do celular do cliente, uma foto ou o PDF do banco. O app lê valor, data e hora; você só confere.</p>
+    <label class="cp-drop"><b>📎 Anexar comprovante</b><span>Print, foto ou PDF</span><input type="file" id="cpFile" accept="image/*,application/pdf" hidden></label>
+    <div id="cpRasc"></div>
+  </div>
+  <div class="cp-card"><h3>Meus envios</h3><div id="cpMeus"><p>Carregando…</p></div></div>
+  <button class="bigbtn btn-ghost" id="cpVoltar">Voltar para consulta</button>
+</main>
+<main id="viewCompAdmin" class="hidden">
+  <div class="cp-card">
+    <h3>Comprovantes recebidos</h3>
+    <div class="row" style="margin-top:4px"><input type="date" id="cpaData" class="cp-sel"><select id="cpaLoja" class="cp-sel"><option value="">Todas as lojas</option></select></div>
+    <div id="cpaLista"><p>Carregando…</p></div>
+  </div>
+  <div class="cp-card">
+    <h3>Cruzar com banco e LinksBig</h3>
+    <p>Anexe os 3 relatórios do mesmo dia: LinksBig (Vendas por Tipo de Pagamento), extrato Itaú e relatório Rede. Pode escolher os 3 de uma vez.</p>
+    <label class="cp-drop"><b>📄 Anexar relatórios</b><span>.xls / .xlsx</span><input type="file" id="cpaFiles" multiple accept=".xls,.xlsx" hidden></label>
+    <div class="cp-slots" id="cpaSlots"></div>
+    <button class="bigbtn btn-red" id="cpaCruzar" disabled>Cruzar agora</button>
+    <div id="cpaRes"></div>
+  </div>
+  <button class="bigbtn btn-ghost" id="cpaVoltar">Voltar</button>
+</main>`);
+
+/* botão no topo */
+const btnCesta = document.getElementById("btnCesta");
+btnCesta.insertAdjacentHTML("beforebegin", `<button class="iconbtn hidden" id="btnComp" aria-label="Comprovantes PIX" style="margin-right:8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/></svg></button>`);
+/* painel no ⚙ */
+document.getElementById("btnBack").insertAdjacentHTML("beforebegin", `<div class="panel"><h3>Comprovantes PIX</h3><p>Ver os comprovantes enviados pelos colaboradores e cruzar com o extrato do banco e o LinksBig.</p><button class="bigbtn btn-yellow" id="cpAbrirAdmin" type="button">Abrir comprovantes</button></div>`);
+
+/* integra com show() do app */
+const showOrig = window.show;
+window.show = show = function(view){
+  ["viewComp","viewCompAdmin"].forEach(v => document.getElementById(v).classList.add("hidden"));
+  showOrig(view);
+  document.getElementById("btnComp").classList.toggle("hidden", !SESSION || view === "viewLogin");
+};
+function abrir(view){ try{ stopScan(); }catch(e){} showOrig("__nenhuma__"); ["viewLogin","viewScan","viewAdmin","viewCesta"].forEach(v => $(v).classList.add("hidden"));
+  ["viewComp","viewCompAdmin"].forEach(v => $(v).classList.toggle("hidden", v !== view)); $("btnComp").classList.remove("hidden"); window.scrollTo(0,0); }
+
+$("btnComp").onclick = () => { if (!$("viewComp").classList.contains("hidden")) return show("viewScan"); abrir("viewComp"); carregarMeus(); };
+$("cpVoltar").onclick = () => show("viewScan");
+$("cpaVoltar").onclick = () => openAdmin();
+$("cpAbrirAdmin").onclick = () => { abrir("viewCompAdmin"); if (!$("cpaData").value) $("cpaData").value = hojeISO(); carregarAdmin(); };
+$("cpaData").onchange = carregarAdmin; $("cpaLoja").onchange = desenharAdmin;
+
+function sessaoErro(e){ if (/SESSAO_INVALIDA|USUARIO_DESATIVADO/.test(String(e.message))){ wipeLocal().then(() => showLogin(msgErro(e))); return true; } return false; }
+
+/* ---------- leitura do comprovante ---------- */
+let tessP = null, pdfP = null;
+function carregaPdf(){ return pdfP = pdfP || loadScript(PDF_URL).then(() => { pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER; return pdfjsLib; }); }
+function carregaTess(){ return tessP = tessP || loadScript(TESS_URL).then(() => Tesseract.createWorker("por")); }
+
+function imgDeArquivo(blob){ return new Promise((res, rej) => { const u = URL.createObjectURL(blob), i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; }); }
+function canvasDe(img, maxW){ const s = Math.min(1, maxW / img.width), c = document.createElement("canvas"); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); return c; }
+function cinza(c){ const x = c.getContext("2d"), d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4){ const g = 0.3*p[i] + 0.59*p[i+1] + 0.11*p[i+2]; p[i] = p[i+1] = p[i+2] = g; } x.putImageData(d, 0, 0); return c; }
+const toBlob = (c, q) => new Promise(r => c.toBlob(r, "image/jpeg", q));
+const b64 = blob => new Promise(r => { const f = new FileReader(); f.onload = () => r(String(f.result).split(",")[1]); f.readAsDataURL(blob); });
+async function sha(buf){ const d = await crypto.subtle.digest("SHA-256", buf); return [...new Uint8Array(d)].slice(0, 16).map(b => b.toString(16).padStart(2, "0")).join(""); }
+
+/* Interpreta o texto de um comprovante (bancos brasileiros) */
+function lerComprovante(t){
+  const T = String(t).replace(/ /g, " ").replace(/[|]/g, " ");
+  const L = T.split(/\n+/).map(s => s.trim()).filter(Boolean);
+  const o = {}, val = s => +s.replace(/\s/g, "").replace(/\./g, "").replace(",", ".");
+  const reV = /R\s?\$\s*([\d.\s]{1,10},\s?\d{2})/i;
+  for (let i = 0; i < L.length && o.valor == null; i++){
+    if (/valor|total|quantia|pago|transfer/i.test(L[i]) && !/saldo|tarifa|limite/i.test(L[i])){
+      const m = (L[i] + " " + (L[i+1] || "")).match(reV) || (L[i+1] || "").match(/^([\d.]{1,9},\d{2})$/); if (m) o.valor = val(m[1]); } }
+  if (o.valor == null){ const m = T.match(reV); if (m) o.valor = val(m[1]); }
+  const MES = {jan:1,fev:2,mar:3,abr:4,mai:5,jun:6,jul:7,ago:8,set:9,out:10,nov:11,dez:12};
+  let m = T.match(/(\d{2})\s?\/\s?(\d{2})\s?\/\s?(\d{4}|\d{2})/);
+  if (m) o.data = `${m[3].length === 2 ? "20" + m[3] : m[3]}-${m[2]}-${m[1]}`;
+  else if ((m = T.match(/(\d{1,2})\s*(?:de\s*)?(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?\s*(?:de\s*)?(\d{4})/i))) o.data = `${m[3]}-${String(MES[m[2].toLowerCase()]).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  m = T.match(/(?:^|[^\d])([01]\d|2[0-3])\s?[:h]\s?([0-5]\d)(?:\s?:\s?([0-5]\d))?/); if (m) o.hora = `${m[1]}:${m[2]}${m[3] ? ":" + m[3] : ""}`;
+  m = T.replace(/\s/g, "").match(/E\d{8}[A-Za-z0-9]{23}/); if (m) o.e2e = m[0];
+  for (let i = 0; i < L.length && !o.pagador; i++){
+    if (/^(de|origem|pagador|quem pagou|dados do pagador|remetente)\b/i.test(L[i])){
+      const resto = L[i].replace(/^(de|origem|pagador|quem pagou|dados do pagador|remetente)[:\s]*/i, "").replace(/^nome[:\s]*/i, "");
+      const cand = resto.length > 4 ? resto : (L[i+1] || "").replace(/^nome[:\s]*/i, "");
+      if (/^[A-Za-zÀ-ú][A-Za-zÀ-ú .]{4,}$/.test(cand)) o.pagador = cand.trim(); } }
+  const docs = [...T.matchAll(/\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}/g)].map(x => x[0]);
+  if (/14\.?952\.?026/.test(T)) o.recebedorOk = true; else if (docs.length) o.recebedorDoc = docs[0];
+  if (/agendad|agendamento/i.test(T)) o.situacao = "agendado"; else if (/pendente|em processamento/i.test(T)) o.situacao = "pendente";
+  if (!/pix/i.test(T)) o.semPix = true;
+  return o;
+}
+CP.lerComprovante = lerComprovante;
+
+let R = null; // rascunho
+$("cpFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) escolher(f); };
+async function escolher(file){
+  const buf = await file.arrayBuffer();
+  R = { file, hash: await sha(buf), tipo: file.type === "application/pdf" ? "pdf" : "imagem", lendo: true, lido: {}, c: { data: hojeISO() }, aviso: "" };
+  desenharRasc();
+  try{
+    let canvas, texto = "";
+    if (R.tipo === "pdf"){
+      const lib = await carregaPdf(), pdf = await lib.getDocument({ data: new Uint8Array(buf) }).promise;
+      for (let p = 1; p <= Math.min(pdf.numPages, 2); p++){ const tc = await (await pdf.getPage(p)).getTextContent(); texto += tc.items.map(i => i.str + (i.hasEOL ? "\n" : " ")).join("") + "\n"; }
+      const pg = await pdf.getPage(1), vp = pg.getViewport({ scale: 2 }); canvas = document.createElement("canvas"); canvas.width = vp.width; canvas.height = vp.height;
+      await pg.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+      R.fonte = "texto do PDF";
+    } else canvas = canvasDe(await imgDeArquivo(file), 1600);
+    R.foto = await toBlob(cinza(canvasDe(canvas, 720)), 0.6);   // cópia leve para guardar
+    R.prev = URL.createObjectURL(R.foto);
+    desenharRasc();
+    if (texto.replace(/\s/g, "").length < 30){
+      const w = await carregaTess(); const r = await w.recognize(cinza(canvasDe(canvas, 1400)));
+      texto = r.data.text; R.fonte = "leitura da imagem";
+    }
+    R.texto = texto.slice(0, 4000);
+    R.lido = lerComprovante(texto);
+    for (const k of ["valor","data","hora","pagador","e2e"]) if (R.lido[k] != null) R.c[k] = R.lido[k];
+    const av = [];
+    if (R.lido.valor == null || R.lido.hora == null) av.push("Não consegui ler tudo. Confira valor, data e hora olhando o comprovante.");
+    if (R.lido.situacao) av.push(`O comprovante parece ser de PIX ${R.lido.situacao.toUpperCase()}, não de pagamento concluído.`);
+    if (R.lido.recebedorDoc) av.push(`Confira o recebedor: aparece o documento ${R.lido.recebedorDoc}, que não é da farmácia.`);
+    if (R.lido.semPix) av.push("Não encontrei a palavra PIX neste comprovante.");
+    R.aviso = av.join(" ");
+  }catch(err){ console.error(err); R.aviso = "Não consegui ler automaticamente. Preencha valor, data e hora olhando o comprovante."; R.fonte = "manual"; }
+  R.lendo = false; desenharRasc();
+}
+
+function desenharRasc(){
+  const box = $("cpRasc"); if (!R){ box.innerHTML = ""; return; }
+  const img = R.prev ? `<img src="${R.prev}" alt="">` : "";
+  if (R.lendo){ box.innerHTML = `<div class="cp-prev">${img}<p style="margin:0"><span class="cp-spin"></span> Lendo valor, data e hora… (na primeira vez demora um pouco mais)</p></div>`; return; }
+  const c = R.c, v = k => esc(c[k] ?? "");
+  box.innerHTML = `<div class="cp-prev">${img}<div class="cp-f">
+    <label>Valor (R$) *<input id="cpV" inputmode="decimal" value="${c.valor != null ? String(c.valor).replace(".", ",") : ""}"></label>
+    <label>Hora *<input id="cpH" type="time" step="1" value="${v("hora")}"></label>
+    <label>Data *<input id="cpD" type="date" value="${v("data")}"></label>
+    <label>Atendimento<select id="cpA"><option>BALCÃO</option><option>ENTREGA / ONLINE</option></select></label>
+    <label class="w">Nº da venda no LinksBig (se souber)<input id="cpL" inputmode="numeric" value="${v("lanc")}"></label>
+    <label class="w">Quem pagou<input id="cpP" value="${v("pagador")}"></label>
+  </div></div>
+  <div class="cp-msg ${R.aviso ? "" : "ok"}">${esc(R.aviso || "Lido pelo app (" + R.fonte + "). Confira antes de enviar.")}</div>
+  <div class="row"><button class="bigbtn btn-ghost" id="cpCancel" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="cpEnviar" style="font-size:15px;padding:12px">Enviar</button></div><div id="cpEnvMsg"></div>`;
+  $("cpCancel").onclick = () => { R = null; desenharRasc(); };
+  $("cpEnviar").onclick = enviar;
+}
+
+async function enviar(){
+  const msg = $("cpEnvMsg"), valor = parseMoney($("cpV").value), hora = $("cpH").value, data = $("cpD").value;
+  if (!valor || valor <= 0 || !hora || !data){ msg.innerHTML = '<div class="cp-msg">Preencha valor, data e hora.</div>'; return; }
+  const c = { valor, hora: hora.length === 5 ? hora + ":00" : hora, data, lanc: $("cpL").value.replace(/\D/g, ""), pagador: $("cpP").value.trim(), atendimento: $("cpA").value, e2e: R.c.e2e || "" };
+  const editado = [];
+  if (R.lido.valor != null && Math.abs(R.lido.valor - valor) > 0.005) editado.push("valor");
+  if (R.lido.hora && R.lido.hora.slice(0, 5) !== c.hora.slice(0, 5)) editado.push("hora");
+  if (R.lido.data && R.lido.data !== data) editado.push("data");
+  $("cpEnviar").disabled = true; msg.innerHTML = '<div class="cp-msg ok">Enviando…</div>';
+  try{
+    const r = await rpc("comp_enviar", { p_token: SESSION.token, p_imagem: R.foto ? await b64(R.foto) : null,
+      p_dados: { ...c, hash: R.hash, tipo_arquivo: R.tipo, lido_por: R.fonte || "manual", lido: R.lido, editado, texto: R.texto || "" } });
+    R = null; desenharRasc();
+    $("cpRasc").innerHTML = `<div class="cp-msg ok">✅ Comprovante de ${money(valor)} enviado.${r && r.duplicado ? " Atenção: este arquivo já tinha sido enviado antes." : ""}</div>`;
+    carregarMeus();
+  }catch(e){ if (sessaoErro(e)) return; $("cpEnviar").disabled = false; msg.innerHTML = `<div class="cp-msg">Não consegui enviar: ${esc(msgErro(e))}</div>`; }
+}
+
+const ST_COR = s => !s ? "cp-mut" : s === "OK" ? "cp-ok" : /SEM PIX|DUPLIC|MENOR|MAIOR/.test(s) ? "cp-bad" : /FORA/.test(s) ? "cp-mut" : "cp-warn";
+async function verImagem(id){
+  const z = document.createElement("div"); z.className = "cp-zoom"; z.innerHTML = '<span class="cp-spin"></span>'; z.onclick = () => z.remove(); document.body.appendChild(z);
+  try{ const r = await rpc("comp_imagem", { p_token: SESSION.token, p_id: id }); z.innerHTML = r ? `<img src="data:image/jpeg;base64,${r}" alt="Comprovante">` : '<p style="color:#fff">Imagem não disponível.</p>'; }
+  catch(e){ z.innerHTML = `<p style="color:#fff">${esc(msgErro(e))}</p>`; }
+}
+
+async function carregarMeus(){
+  const box = $("cpMeus");
+  try{
+    const l = await rpc("comp_meus", { p_token: SESSION.token, p_limite: 40 }) || [];
+    if (!l.length){ box.innerHTML = "<p>Você ainda não enviou comprovantes.</p>"; return; }
+    box.innerHTML = l.map(c => `<div class="cp-item"><button class="cp-th" data-img="${c.id}" aria-label="Ver comprovante">🧾</button><div class="g"><span class="v">${money(c.valor)}</span>
+      <small>${dBR(c.data)} ${esc(String(c.hora).slice(0, 5))}${c.pagador ? " · " + esc(c.pagador) : ""}${c.lanc ? " · venda " + esc(c.lanc) : ""}</small></div>
+      ${c.status ? `<span class="cp-chip ${ST_COR(c.status)}">${esc(c.status)}</span>` : `<button class="mini" data-del="${c.id}">Excluir</button>`}</div>`).join("");
+    box.querySelectorAll("[data-img]").forEach(b => b.onclick = () => verImagem(+b.dataset.img));
+    box.querySelectorAll("[data-del]").forEach(b => b.onclick = () => confirmBox("Excluir este comprovante?", async () => {
+      try{ await rpc("comp_excluir", { p_token: SESSION.token, p_id: +b.dataset.del }); carregarMeus(); }catch(e){ toast(msgErro(e)); } }));
+  }catch(e){ if (!sessaoErro(e)) box.innerHTML = `<p>${esc(msgErro(e))}</p>`; }
+}
+
+/* ---------- gerente ---------- */
+let LISTA = [], ARQ = {}, RES = null, FILTRO = null;
+async function carregarAdmin(){
+  const box = $("cpaLista"); box.innerHTML = '<p><span class="cp-spin"></span> Carregando…</p>';
+  try{
+    const d = $("cpaData").value;
+    LISTA = await rpc("comp_listar", { p_token: SESSION.token, p_inicio: d, p_fim: d }) || [];
+    const lojas = [...new Set(LISTA.map(c => c.loja))].sort(), at = $("cpaLoja").value;
+    $("cpaLoja").innerHTML = '<option value="">Todas as lojas</option>' + lojas.map(l => `<option ${l === at ? "selected" : ""}>${esc(l)}</option>`).join("");
+    desenharAdmin();
+  }catch(e){ if (!sessaoErro(e)) box.innerHTML = `<p>${esc(msgErro(e))}</p>`; }
+}
+function desenharAdmin(){
+  const loja = $("cpaLoja").value, l = LISTA.filter(c => !loja || c.loja === loja);
+  if (!l.length){ $("cpaLista").innerHTML = "<p>Nenhum comprovante neste dia.</p>"; return; }
+  $("cpaLista").innerHTML = `<p style="margin:8px 0 0">${l.length} comprovantes · ${money(l.reduce((t, c) => t + +c.valor, 0))}</p><div class="cp-tw"><table><thead><tr><th></th><th>Hora</th><th class="cp-n">Valor</th><th>Colaborador</th><th>Pagador</th><th>Venda</th><th>Situação</th></tr></thead><tbody>` +
+    l.map(c => `<tr><td><button class="cp-th" data-img="${c.id}">🧾</button></td><td>${esc(String(c.hora).slice(0, 5))}</td><td class="cp-n">${money(+c.valor)}</td><td>${esc(c.colaborador)}<br><small style="color:var(--muted)">${esc(c.loja)}</small></td><td>${esc(c.pagador || "")}</td><td>${esc(c.lanc || "")}</td>
+      <td>${c.status ? `<span class="cp-chip ${ST_COR(c.status)}">${esc(c.status)}</span>` : ""}${c.lido_por === "manual" ? ' <span class="cp-chip cp-warn">digitado</span>' : (c.editado && c.editado.length ? ` <span class="cp-chip cp-warn">alterou ${esc(c.editado.join(", "))}</span>` : "")}</td></tr>`).join("") + "</tbody></table></div>";
+  $("cpaLista").querySelectorAll("[data-img]").forEach(b => b.onclick = () => verImagem(+b.dataset.img));
+}
+
+$("cpaFiles").onchange = async e => {
+  if (typeof XLSX === "undefined") await loadScript(XLSX_URL);
+  const nao = [];
+  for (const f of e.target.files){ try{ const rows = ENG.rowsOf(XLSX, new Uint8Array(await f.arrayBuffer())), k = ENG.detect(rows); if (k) ARQ[k] = { nome: f.name, rows }; else nao.push(f.name); }catch(_){ nao.push(f.name); } }
+  e.target.value = ""; slots(); if (nao.length) toast("Não reconheci: " + nao.join(", "));
+};
+function slots(){
+  $("cpaSlots").innerHTML = [["sistema", "LinksBig"], ["itau", "Extrato Itaú"], ["rede", "Relatório Rede"]].map(([k, t]) => `<div class="cp-slot ${ARQ[k] ? "ok" : ""}"><b>${t}:</b> ${ARQ[k] ? "✓ " + esc(ARQ[k].nome) : "falta"}</div>`).join("");
+  $("cpaCruzar").disabled = !(ARQ.sistema && ARQ.itau && ARQ.rede);
+}
+slots();
+$("cpaCruzar").onclick = async () => {
+  try{
+    RES = ENG.conciliar({ sis: ARQ.sistema.rows, itau: ARQ.itau.rows, rede: ARQ.rede.rows });
+    const cps = (await rpc("comp_listar", { p_token: SESSION.token, p_inicio: RES.data, p_fim: RES.data }) || []).map(c => ({
+      id: c.id, vendedorNome: c.colaborador, loja: lojaRel(c.loja), lojaApp: c.loja, valor: +c.valor, data: String(c.data).slice(0, 10), hora: String(c.hora).slice(0, 8),
+      pagador: c.pagador, e2e: c.e2e, lanc: c.lanc, hash: c.hash, criadoEm: Date.parse(c.criado_em) || 0, recebedorDoc: c.lido && c.lido.recebedorDoc,
+      alertas: [ ...(c.lido_por === "manual" ? ["Valores digitados pelo colaborador (sem leitura automática)"] : []),
+        ...(c.editado && c.editado.length ? ["Colaborador alterou " + c.editado.join(", ") + " (lido: " + c.editado.map(k => k === "valor" ? money(c.lido && c.lido.valor) : (c.lido && c.lido[k])).join(", ") + ")"] : []),
+        ...(c.lido && c.lido.situacao ? ["Comprovante parece " + c.lido.situacao] : []) ] }));
+    RES.cps = ENG.cruzarComprovantes(RES, cps); FILTRO = null; desenharRes();
+    try{ await rpc("comp_salvar_status", { p_token: SESSION.token, p_itens: RES.cps.map(c => ({ id: c.id, status: c.status, obs: c.obs.join(". ") })) }); }catch(e){ toast("Cruzamento feito, mas não consegui salvar a situação: " + msgErro(e)); }
+  }catch(e){ console.error(e); toast("Erro ao cruzar: " + e.message); }
+};
+function desenharRes(){
+  const s = RES.s, cps = RES.cps, cnt = {}; cps.forEach(c => cnt[c.status] = (cnt[c.status] || 0) + 1);
+  const ord = ["OK", "OK COM OBSERVAÇÃO", "SEM PIX NO BANCO", "DUPLICADO", "VALOR MENOR QUE A VENDA", "VALOR MAIOR QUE A VENDA", "PIX SEM VENDA NO SISTEMA", "FORA DO DIA IMPORTADO"];
+  const lista = cps.filter(c => !FILTRO || c.status === FILTRO).sort((a, b) => (ord.indexOf(b.status) > 1) - (ord.indexOf(a.status) > 1) || a.hora.localeCompare(b.hora));
+  const vtxt = c => c.vendas.map(i => `${s[i].loja} · ${s[i].lanc} · ${ENG.hm(s[i].min)} · ${money(s[i].valor)}`).join(" + ");
+  const prob = s.filter(q => !q.status.startsWith("OK"));
+  $("cpaRes").innerHTML = `<h3 style="margin:16px 0 4px">Dia ${dBR(RES.data)}: ${cps.length} comprovantes</h3>
+    <div class="cp-tiles">${ord.filter(k => cnt[k]).map(k => `<button class="cp-tile ${FILTRO === k ? "on" : ""}" data-f="${k}"><b>${cnt[k]}</b><span>${k}</span></button>`).join("")}</div>
+    ${cps.length ? `<div class="cp-tw"><table><thead><tr><th>Situação</th><th>Colaborador</th><th>Hora</th><th class="cp-n">Valor</th><th>PIX no banco</th><th>Venda</th><th>Observação</th></tr></thead><tbody>${lista.map(c => `<tr>
+      <td><span class="cp-chip ${ST_COR(c.status)}">${esc(c.status)}</span></td><td>${esc(c.vendedorNome)}<br><small style="color:var(--muted)">${esc(c.lojaApp || c.loja)}</small></td><td>${esc(c.hora.slice(0, 5))}</td><td class="cp-n">${money(c.valor)}</td>
+      <td>${c.pixInfo ? esc(c.pixInfo.fonte + " " + c.pixInfo.hora) + "<br>" + esc(c.pixInfo.nome) : "—"}</td><td>${esc(vtxt(c)) || "—"}</td><td>${esc(c.obs.join(". "))}</td></tr>`).join("")}</tbody></table></div>` : "<p>Nenhum comprovante enviado para esse dia.</p>"}
+    <h3 style="margin:16px 0 4px">Vendas PIX que precisam de atenção: ${prob.length}</h3>
+    <p>${s.length} vendas PIX (${money(s.reduce((t, q) => t + q.valor, 0))}). ${s.filter(q => q.valor > 0 && !q.comprovantes.length).length} sem comprovante anexado.</p>
+    <div class="cp-tw"><table><thead><tr><th>Loja</th><th>Hora</th><th>Venda</th><th class="cp-n">Valor</th><th>Situação no banco</th><th>Comprovante</th></tr></thead><tbody>${prob.sort((a, b) => a.loja.localeCompare(b.loja) || a.min - b.min).map(q => `<tr>
+      <td>${esc(q.loja)}</td><td>${ENG.hms(q.min)}</td><td>${q.lanc}</td><td class="cp-n">${money(q.valor)}</td><td><span class="cp-chip ${ST_COR(q.status.replace("PAGO A MENOS", "MENOR"))}">${esc(q.status)}</span></td>
+      <td>${q.comprovantes.length ? q.comprovantes.map(c => esc(c.vendedorNome + " (" + money(c.valor) + ")")).join("; ") : "nenhum"}</td></tr>`).join("")}</tbody></table></div>
+    <div class="row"><button class="bigbtn btn-ghost" id="cpaExcel" style="font-size:15px;padding:12px">Baixar Excel</button></div>`;
+  $("cpaRes").querySelectorAll("[data-f]").forEach(b => b.onclick = () => { FILTRO = FILTRO === b.dataset.f ? null : b.dataset.f; desenharRes(); });
+  $("cpaExcel").onclick = excel;
+}
+function excel(){
+  const s = RES.s, wb = XLSX.utils.book_new(), add = (n, r) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(r), n);
+  add("Comprovantes", [["Situação", "Colaborador", "Loja", "Data", "Hora", "Valor", "Pagador", "ID transação", "PIX encontrado", "Hora do PIX", "Pagador no banco", "Linha extrato", "Venda(s)", "Observação"],
+    ...RES.cps.map(c => [c.status, c.vendedorNome, c.lojaApp || c.loja, dBR(c.data), c.hora, c.valor, c.pagador, c.e2e, c.pixInfo ? c.pixInfo.fonte : "", c.pixInfo ? c.pixInfo.hora : "", c.pixInfo ? c.pixInfo.nome : "", c.pixInfo ? c.pixInfo.linha : "", c.vendas.map(i => s[i].lanc).join(" + "), c.obs.join(". ")])]);
+  add("Vendas PIX", [["Loja", "Hora", "Nº venda", "Tipo", "Valor", "Situação no banco", "Diferença", "Comprovante"], ...s.map(q => [q.loja, ENG.hms(q.min), q.lanc, q.tipo, q.valor, q.status, q.dif, q.comprovantes.map(c => c.vendedorNome + " " + money(c.valor) + " " + c.status).join("; ")])]);
+  add("Conferência de leitura", [["Arquivo", "Loja", "O que foi lido", "Qtd", "Valor lido", "Esperado", "Situação"], ...RES.LEIT]);
+  const out = XLSX.write(wb, { type: "array", bookType: "xlsx" });
+  downloadBlob(out, `Comprovantes_${dBR(RES.data).replace(/\//g, "-")}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+}
+
+window.CP = CP;
+})();
