@@ -433,7 +433,7 @@ async function escolher(file){
       await pg.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
       R.fonte = "texto do PDF";
     } else canvas = canvasDe(await imgDeArquivo(file), 1600);
-    R.foto = await toBlob(cinza(canvasDe(canvas, 640)), 0.5);   // cópia leve para guardar (fica 60 dias no banco)
+    R.foto = await toBlob(cinza(canvasDe(canvas, 560)), 0.45);   // cópia leve para guardar (fica 60 dias no banco)
     R.prev = URL.createObjectURL(R.foto);
     desenharRasc();
     if (texto.replace(/\s/g, "").length < 30){
