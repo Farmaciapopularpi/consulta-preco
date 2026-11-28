@@ -433,7 +433,7 @@ async function escolher(file){
       await pg.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
       R.fonte = "texto do PDF";
     } else canvas = canvasDe(await imgDeArquivo(file), 1600);
-    R.foto = await toBlob(cinza(canvasDe(canvas, 720)), 0.6);   // cópia leve para guardar
+    R.foto = await toBlob(cinza(canvasDe(canvas, 640)), 0.5);   // cópia leve para guardar (fica 60 dias no banco)
     R.prev = URL.createObjectURL(R.foto);
     desenharRasc();
     if (texto.replace(/\s/g, "").length < 30){
@@ -497,7 +497,7 @@ async function enviar(){
 const ST_COR = s => !s ? "cp-mut" : s === "OK" ? "cp-ok" : /SEM PIX|DUPLIC|MENOR|MAIOR/.test(s) ? "cp-bad" : /FORA/.test(s) ? "cp-mut" : "cp-warn";
 async function verImagem(id){
   const z = document.createElement("div"); z.className = "cp-zoom"; z.innerHTML = '<span class="cp-spin"></span>'; z.onclick = () => z.remove(); document.body.appendChild(z);
-  try{ const r = await rpc("comp_imagem", { p_token: SESSION.token, p_id: id }); z.innerHTML = r ? `<img src="data:image/jpeg;base64,${r}" alt="Comprovante">` : '<p style="color:#fff">Imagem não disponível.</p>'; }
+  try{ const r = await rpc("comp_imagem", { p_token: SESSION.token, p_id: id }); z.innerHTML = r ? `<img src="data:image/jpeg;base64,${r}" alt="Comprovante">` : '<p style="color:#fff">Foto não disponível. As fotos ficam guardadas por 60 dias; os dados do comprovante continuam salvos.</p>'; }
   catch(e){ z.innerHTML = `<p style="color:#fff">${esc(msgErro(e))}</p>`; }
 }
 
