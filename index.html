@@ -204,6 +204,29 @@
   .ctotal .r.frete{color:var(--ink)}
   .ctotal .r.gratis{color:var(--ok);font-weight:700}
   .falta{margin-top:8px;background:var(--yellow-soft);color:var(--red-dark);border-radius:12px;padding:8px 12px;font-size:13px;font-weight:600;text-align:center}
+  .ci .bf.dsc{background:#E8F6EE;color:var(--ok)}
+  .dscbtn{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--red);background:#FFF5F5;border:1.5px dashed #F1B9BB;border-radius:10px;padding:5px 10px}
+  .dscbtn.on{color:var(--ok);background:#E8F6EE;border:1.5px solid #BFE6CD}
+  .seg{display:flex;background:#F1EEE9;border-radius:12px;padding:4px;margin-top:12px}
+  .seg button{flex:1;border:0;background:none;padding:9px;border-radius:9px;font-weight:800;font-size:14px;color:var(--muted)}
+  .seg button.on{background:#fff;color:var(--red);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .chips{display:flex;gap:8px;margin-top:10px}
+  .chips button{flex:1;border:1.5px solid #E3DFD8;background:#fff;border-radius:10px;padding:8px 0;font-weight:700;font-size:13px}
+  .sl{margin-top:14px}
+  .sl .big{display:flex;align-items:center;justify-content:center;gap:18px}
+  .sl .big b{font-size:44px;font-weight:900;color:var(--red);min-width:120px;text-align:center;line-height:1}
+  .sl .big button{width:44px;height:44px;border-radius:50%;border:1.5px solid #E3DFD8;background:#fff;font-size:22px;font-weight:800;color:var(--red)}
+  .sl input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:34px;background:transparent;margin-top:12px}
+  .sl input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:99px;background:linear-gradient(90deg,var(--red) 0 var(--pct),#E9E6E0 var(--pct) 100%)}
+  .sl input[type=range]::-moz-range-track{height:10px;border-radius:99px;background:linear-gradient(90deg,var(--red) 0 var(--pct),#E9E6E0 var(--pct) 100%)}
+  .sl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;border-radius:50%;background:#fff;margin-top:-10px;box-shadow:0 2px 8px rgba(0,0,0,.25),0 0 0 1px rgba(0,0,0,.04)}
+  .sl input[type=range]::-moz-range-thumb{width:30px;height:30px;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+  .sl .esc{display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:var(--muted);padding:0 4px}
+  .dprev{margin-top:12px;background:var(--bg);border-radius:14px;padding:12px 14px;font-size:14px}
+  .dprev .r{display:flex;justify-content:space-between;margin:2px 0;color:var(--muted)}
+  .dprev .r b{color:var(--ink)} .dprev .r.n b{color:var(--ok);font-size:17px}
+  .imgprev{margin-top:12px;background:var(--bg);border-radius:16px;padding:10px;max-height:46vh;overflow:auto;text-align:center}
+  .imgprev img{width:100%;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
   .cvazia{text-align:center;color:var(--muted);padding:40px 20px;background:var(--card);border-radius:18px}
   .cvazia svg{width:54px;height:54px;color:#E3DFD8;margin-bottom:8px}
   .toast{position:fixed;left:50%;bottom:calc(24px + var(--safe-bot));transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:14px;font-size:14px;z-index:40;max-width:90vw;text-align:center}
@@ -780,6 +803,7 @@ function promoAtiva(){
   if (DB.promoFim && h > DB.promoFim) return false;
   return true;
 }
+function campNome(){ return String(DB.campanha || "Promoção").trim() || "Promoção"; }
 function isPromo(i){ return i.pp!=null && (i.p==null || i.pp < i.p) && promoAtiva(); }
 function precoAtual(i){ return isPromo(i) ? i.pp : (i.p ?? i.pp); }
 function fmtData(iso){ if(!iso) return ""; const [y,m,d]=iso.split("-"); return `${d}/${m}/${y}`; }
@@ -1283,7 +1307,7 @@ function showResult(code, item){
     if (hasPromo){
       const pct = item.p ? Math.round((1 - item.pp/item.p)*100) : null;
       body = `
-        <span class="tag y">🔥 Black Friday</span>
+        <span class="tag y">🔥 ${esc(campNome())}</span>
         <div class="pname">${esc(item.d || "Produto sem descrição")}</div>
         <div class="pcode">${item.f ? esc(item.f)+" · " : ""}Código: ${esc(item.c)}</div>
         <div class="pricebox">
@@ -1331,12 +1355,24 @@ const CESTA_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 let CESTA = lsGet(LS_CESTA) || [];
 function salvaCesta(){ lsSet(LS_CESTA, CESTA); updCestaUI(); }
 function itemAtual(x){ return (DB.items && DB.items[x.k]) || null; }
-function precosCesta(x){
-  if (x.avulso) return { d: x.snap.d, de: null, un: x.snap.p, avulso: true };
-  const it = itemAtual(x) || x.snap;
-  const promo = it && isPromo(it);
-  return { d: it ? it.d : x.snap.d, de: promo ? it.p : null, un: it ? precoAtual(it) : null };
+function aplicaDesc(base, ds){
+  if (!ds || base==null || !(ds.v > 0)) return 0;
+  const d = ds.t === "%" ? base*ds.v/100 : ds.v;
+  return Math.min(base, Math.round(d*100)/100);
 }
+function precosCesta(x){
+  let d, de, base, promo = false, avulso = !!x.avulso;
+  if (avulso){ d = x.snap.d; de = null; base = x.snap.p; }
+  else {
+    const it = itemAtual(x) || x.snap;
+    promo = !!(it && isPromo(it));
+    d = it ? it.d : x.snap.d; de = promo ? it.p : null; base = it ? precoAtual(it) : null;
+  }
+  const desc = aplicaDesc(base, x.dsc);
+  const un = base==null ? null : Math.round((base - desc)*100)/100;
+  return { d, de: de ?? (desc>0 ? base : null), base, desc, un, promo, avulso };
+}
+function descLabel(ds){ return !ds ? "" : (ds.t === "%" ? `−${String(ds.v).replace(".",",")}%` : `−${fmt(ds.v)}`); }
 function addCesta(item){
   const k = normCode(item.c);
   let x = CESTA.find(c => c.k === k);
@@ -1345,10 +1381,10 @@ function addCesta(item){
 }
 function cestaQtd(){ return CESTA.reduce((a,x)=>a+x.q,0); }
 function cestaTotal(){
-  let total=0, cheio=0;
-  CESTA.forEach(x => { const pr = precosCesta(x); if (pr.un!=null){ total += pr.un*x.q; cheio += (pr.de ?? pr.un)*x.q; } });
-  const taxa = taxaEntrega(total);
-  return { sub: total, taxa, total: total + taxa, eco: Math.max(0, cheio-total) };
+  let total=0, cheio=0, desc=0;
+  CESTA.forEach(x => { const pr = precosCesta(x); if (pr.un!=null){ total += pr.un*x.q; cheio += (pr.de ?? pr.un)*x.q; desc += pr.desc*x.q; } });
+  const taxa = taxaEntrega(total), eco = Math.max(0, cheio-total);
+  return { sub: total, taxa, total: total + taxa, eco, desc, ecoPromo: Math.max(0, eco-desc) };
 }
 function updCestaUI(){
   const n = cestaQtd(), b = $("cestaBadge");
@@ -1376,11 +1412,12 @@ function renderCesta(){
   list.innerHTML = CESTA.map((x,i) => {
     const pr = precosCesta(x);
     return `<div class="ci">
-      <div class="l1"><div class="nm">${esc(pr.d || "Produto")}${pr.de!=null?'<br><span class="bf">BLACK FRIDAY</span>':""}${pr.avulso?'<br><span class="bf" style="background:#E9E6E0;color:var(--muted)">ITEM MANUAL</span>':""}</div>
+      <div class="l1"><div class="nm">${esc(pr.d || "Produto")}${pr.promo?`<br><span class="bf">${esc(campNome().toUpperCase())}</span>`:""}${pr.avulso?'<br><span class="bf" style="background:#E9E6E0;color:var(--muted)">ITEM MANUAL</span>':""}</div>
         <button class="rm" data-rm="${i}" aria-label="Remover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg></button></div>
       <div class="l2"><div class="pr">${pr.de!=null?`<s>${fmt(pr.de)}</s>`:""}<b>${fmt(pr.un)}</b> un.</div>
         <div class="qty"><button data-dec="${i}">−</button><span>${x.q}</span><button data-inc="${i}">+</button></div>
-        <div class="sub">${fmt(pr.un!=null ? pr.un*x.q : null)}</div></div></div>`;
+        <div class="sub">${fmt(pr.un!=null ? pr.un*x.q : null)}</div></div>
+      <button class="dscbtn${x.dsc?' on':''}" data-dsc="${i}">${x.dsc?`🏷️ Desconto ${descLabel(x.dsc)} · editar`:"🏷️ Dar desconto"}</button></div>`;
   }).join("");
   const t = cestaTotal();
   $("entregaChk").checked = ENTREGA;
@@ -1390,12 +1427,77 @@ function renderCesta(){
   const falta = ENTREGA && t.taxa > 0 ? `<div class="falta">Faltam <b>${fmt(ENTREGA_GRATIS_A_PARTIR - t.sub)}</b> para a entrega sair grátis</div>` : "";
   $("cestaTotal").innerHTML = `<div class="ctotal">
     <div class="r"><span>${cestaQtd()} ${cestaQtd()===1?"item":"itens"}</span><span>${fmt(t.sub)}</span></div>
-    ${t.eco>0.004?`<div class="r eco"><span>Economia na Black Friday</span><span>− ${fmt(t.eco)}</span></div>`:""}
+    ${t.ecoPromo>0.004?`<div class="r eco"><span>Economia · ${esc(campNome())}</span><span>− ${fmt(t.ecoPromo)}</span></div>`:""}
+    ${t.desc>0.004?`<div class="r eco"><span>Desconto concedido</span><span>− ${fmt(t.desc)}</span></div>`:""}
     ${linhaEntrega}
     <div class="tt"><span>Total</span><b>${fmt(t.total)}</b></div>${falta}</div>`;
   list.querySelectorAll("[data-inc]").forEach(b => b.onclick = () => { CESTA[+b.dataset.inc].q++; salvaCesta(); renderCesta(); });
   list.querySelectorAll("[data-dec]").forEach(b => b.onclick = () => { const x = CESTA[+b.dataset.dec]; if (x.q>1){ x.q--; salvaCesta(); renderCesta(); } else removerItem(+b.dataset.dec); });
   list.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => removerItem(+b.dataset.rm));
+  list.querySelectorAll("[data-dsc]").forEach(b => b.onclick = () => abrirDesconto(+b.dataset.dsc));
+}
+function abrirDesconto(i){
+  const x = CESTA[i]; if (!x) return;
+  const pr = precosCesta(x), base = pr.base;
+  let tipo = x.dsc ? x.dsc.t : "%";
+  const ov = $("overlay");
+  ov.innerHTML = `<div class="sheet" role="dialog">
+    <span class="tag y">🏷️ Desconto manual</span>
+    <div class="pname" style="font-size:17px">${esc(pr.d || "Produto")}</div>
+    <div class="pcode">Preço atual: <b>${fmt(base)}</b> un. · ${x.q} ${x.q===1?"unidade":"unidades"}</div>
+    <div class="seg"><button data-t="%">Em %</button><button data-t="R">Em R$ (por un.)</button></div>
+    <div class="sl" id="dsSl">
+      <div class="big"><button id="dsMenos">−</button><b id="dsPct">10%</b><button id="dsMais">+</button></div>
+      <input type="range" id="dsRange" min="1" max="50" step="1" value="${x.dsc && x.dsc.t==="%" ? Math.min(50,Math.max(1,Math.round(x.dsc.v))) : 10}">
+      <div class="esc"><span>1%</span><span>10%</span><span>20%</span><span>30%</span><span>40%</span><span>50%</span></div>
+    </div>
+    <div id="dsRs" class="hidden">
+      <input class="search" id="dsVal" inputmode="decimal" placeholder="Ex.: 2,00" style="margin-top:10px;font-size:20px;font-weight:800;text-align:center" value="${x.dsc && x.dsc.t!=="%" ? String(x.dsc.v).replace(".",",") : ""}">
+      <div class="chips" id="dsChips"></div>
+    </div>
+    <div class="dprev" id="dsPrev"></div>
+    <div class="row" style="margin-top:14px">
+      ${x.dsc?'<button class="bigbtn btn-ghost" id="dsDel" style="font-size:14px">Tirar desconto</button>':'<button class="bigbtn btn-ghost" id="dsCancel" style="font-size:15px">Cancelar</button>'}
+      <button class="bigbtn btn-red" id="dsOk" style="font-size:15px">Aplicar</button>
+    </div></div>`;
+  ov.classList.remove("hidden");
+  const rg = $("dsRange");
+  const val = () => tipo === "%" ? +rg.value : (parseFloat($("dsVal").value.replace(/\./g,"").replace(",",".").replace(/[^\d.]/g,"")) || 0);
+  const pintaSl = () => { rg.style.setProperty("--pct", ((rg.value-1)/49*100) + "%"); $("dsPct").textContent = rg.value + "%"; };
+  rg.oninput = () => { pintaSl(); prev(); if (navigator.vibrate) try{ navigator.vibrate(4); }catch(e){} };
+  const passo = d => { rg.value = Math.min(50, Math.max(1, +rg.value + d)); pintaSl(); prev(); };
+  $("dsMenos").onclick = () => passo(-1); $("dsMais").onclick = () => passo(1);
+  const pinta = () => {
+    ov.querySelectorAll(".seg button").forEach(b => b.classList.toggle("on", b.dataset.t === tipo));
+    $("dsSl").classList.toggle("hidden", tipo !== "%"); $("dsRs").classList.toggle("hidden", tipo === "%");
+    pintaSl();
+    const ch = [0.5,1,2,5];
+    $("dsChips").innerHTML = ch.map(v => `<button data-v="${v}">${fmt(v)}</button>`).join("");
+    $("dsChips").querySelectorAll("button").forEach(b => b.onclick = () => { $("dsVal").value = String(b.dataset.v).replace(".",","); prev(); });
+    prev();
+  };
+  const prev = () => {
+    const ds = {t: tipo === "%" ? "%" : "R", v: val()}, d = aplicaDesc(base, ds), un = base - d;
+    $("dsPrev").innerHTML = `<div class="r"><span>Desconto por unidade</span><b>− ${fmt(d)}</b></div>
+      <div class="r n"><span>Novo preço</span><b>${fmt(un)} un.</b></div>
+      ${x.q>1?`<div class="r"><span>Total do item (${x.q}x)</span><b>${fmt(un*x.q)}</b></div>`:""}`;
+  };
+  ov.querySelectorAll(".seg button").forEach(b => b.onclick = () => { tipo = b.dataset.t; pinta(); });
+  $("dsVal").oninput = prev;
+  pinta();
+  if ($("dsCancel")) $("dsCancel").onclick = closeResult;
+  if ($("dsDel")) $("dsDel").onclick = () => { delete x.dsc; salvaCesta(); closeResult(); renderCesta(); toast("Desconto removido."); };
+  ov.onclick = e => { if (e.target === ov) closeResult(); };
+  $("dsOk").onclick = () => {
+    const v = val();
+    if (!(v > 0)){ delete x.dsc; }
+    else {
+      if (tipo === "%" && v >= 100){ toast("Desconto em % precisa ser menor que 100."); return; }
+      if (tipo !== "%" && v >= base){ toast("O desconto não pode ser maior que o preço."); return; }
+      x.dsc = {t: tipo === "%" ? "%" : "R", v};
+    }
+    salvaCesta(); closeResult(); renderCesta(); toast(x.dsc ? "Desconto aplicado." : "Sem desconto.");
+  };
 }
 function removerItem(i){ CESTA.splice(i,1); salvaCesta(); renderCesta(); }
 function textoOrcamento(){
@@ -1405,6 +1507,7 @@ function textoOrcamento(){
     const pr = precosCesta(x);
     let l = `${x.q}x ${resumo(pr.d)}\n   `;
     l += pr.de!=null ? `~${fmt(pr.de)}~ por *${fmt(pr.un)}*` : `${fmt(pr.un)}`;
+    if (pr.desc > 0) l += ` (desconto ${descLabel(x.dsc)})`;
     if (x.q > 1) l += ` cada = ${fmt(pr.un*x.q)}`;
     linhas.push(l);
   });
@@ -1421,7 +1524,7 @@ function textoOrcamento(){
 }
 function validadeTxt(){
   const h = hojeISO(), hoje = fmtData(h).slice(0,5);
-  const promo = CESTA.some(x => precosCesta(x).de != null);
+  const promo = CESTA.some(x => precosCesta(x).promo);
   if (promo && DB.promoFim && DB.promoFim > h) return `_Preços promocionais válidos até ${fmtData(DB.promoFim).slice(0,5)}. Demais valores válidos para hoje (${hoje})._`;
   return `_Valores válidos para hoje (${hoje})._`;
 }
@@ -1476,7 +1579,8 @@ async function gerarImagem(){
   c.font = F(500,14); c.fillText(new Date().toLocaleDateString("pt-BR",{timeZone:"America/Fortaleza"}), W-pad, 78);
   c.fillStyle = "#FFC400"; c.fillRect(0,110,W,30);
   c.fillStyle = "#A50E13"; c.textAlign = "center"; c.font = F(800,13);
-  c.fillText(t.eco>0.004 ? "BLACK FRIDAY · PREÇOS PROMOCIONAIS" : "FARMÁCIA MAIS POPULAR", W/2, 130);
+  const temPromo = itens.some(it => it.pr.promo);
+  c.fillText(temPromo ? campNome().toUpperCase() + " · PREÇOS PROMOCIONAIS" : (t.desc>0.004 ? "ORÇAMENTO COM DESCONTO ESPECIAL" : "FARMÁCIA MAIS POPULAR"), W/2, 130);
   // cartão de itens
   let y = 160;
   const cardH = 30 + itens.reduce((a,it)=>a+linhaH(it),0);
@@ -1490,7 +1594,8 @@ async function gerarImagem(){
     c.fillText(fmt(pr.un*x.q), W-pad-6, y+18);
     if (pr.de!=null || x.q>1){
       c.textAlign = "left"; c.font = F(500,13); let xx = pad+30;
-      if (pr.de!=null){ c.fillStyle = "#8A817A"; const s1 = fmt(pr.de); c.fillText(s1, xx, y+42); const w1 = c.measureText(s1).width; c.fillRect(xx, y+37, w1, 1.4); xx += w1 + 8; c.fillStyle = "#D7141A"; c.font = F(700,13); c.fillText(fmt(pr.un) + (x.q>1?" cada":""), xx, y+42); }
+      if (pr.de!=null){ c.fillStyle = "#8A817A"; const s1 = fmt(pr.de); c.fillText(s1, xx, y+42); const w1 = c.measureText(s1).width; c.fillRect(xx, y+37, w1, 1.4); xx += w1 + 8; c.fillStyle = "#D7141A"; c.font = F(700,13); const s2 = fmt(pr.un) + (x.q>1?" cada":""); c.fillText(s2, xx, y+42);
+        if (pr.desc>0){ xx += c.measureText(s2).width + 10; c.fillStyle = "#118A3E"; c.font = F(800,12); c.fillText("desconto " + descLabel(x.dsc), xx, y+42); } }
       else { c.fillStyle = "#8A817A"; c.fillText(fmt(pr.un)+" cada", xx, y+42); }
     }
     y += h;
@@ -1521,17 +1626,35 @@ function roundRect(c,x,y,w,h,r){ c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x
 function cortar(c, s, max){ if (c.measureText(s).width <= max) return s; while (s.length && c.measureText(s+"…").width > max) s = s.slice(0,-1); return s.trim()+"…"; }
 async function enviarImagem(){
   if (!CESTA.length) return;
-  toast("Gerando imagem…");
   const blob = await gerarImagem();
   const file = new File([blob], "orcamento-farmacia.png", {type:"image/png"});
-  let feito = false;
-  try{ if (navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file], title:"Orçamento"}); feito = true; } }catch(e){ if (e && e.name === "AbortError") return; }
-  if (!feito){
-    try{ if (navigator.clipboard && window.ClipboardItem){ await navigator.clipboard.write([new ClipboardItem({"image/png": blob})]); feito = true; } }catch(e){}
-    if (!feito){ const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "orcamento-farmacia.png"; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 4000); }
-    hideToast();
-  }
-  perguntaLimpar("Imagem do orçamento gerada.");
+  const url = URL.createObjectURL(blob);
+  const podeShare = !!(navigator.canShare && navigator.canShare({files:[file]}));
+  const ov = $("overlay");
+  ov.innerHTML = `<div class="sheet" role="dialog">
+    <span class="tag y">🖼️ Imagem do orçamento</span>
+    <div class="imgprev"><img src="${url}" alt="Orçamento"></div>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-red" id="imCopy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copiar imagem</button></div>
+    <div class="row" style="gap:8px">
+      ${podeShare?'<button class="bigbtn btn-yellow" id="imShare" style="font-size:15px">Compartilhar</button>':""}
+      <button class="bigbtn btn-ghost" id="imSave" style="font-size:15px">Baixar</button>
+    </div>
+    <div class="row"><button class="bigbtn btn-ghost" id="imClose" style="font-size:14px;border:0;color:var(--muted)">Fechar</button></div></div>`;
+  ov.classList.remove("hidden");
+  const fecha = () => { closeResult(); setTimeout(()=>URL.revokeObjectURL(url), 4000); };
+  const pronto = msg => { fecha(); perguntaLimpar(msg); };
+  $("imClose").onclick = fecha;
+  ov.onclick = e => { if (e.target === ov) fecha(); };
+  $("imCopy").onclick = async () => {
+    let ok = false;
+    try{ if (navigator.clipboard && window.ClipboardItem){ await navigator.clipboard.write([new ClipboardItem({"image/png": blob})]); ok = true; } }catch(e){}
+    if (ok) pronto("Imagem copiada! É só colar no WhatsApp do cliente.");
+    else toast(podeShare ? "Este aparelho não deixa copiar imagem. Use Compartilhar." : "Este navegador não deixa copiar imagem. Use Baixar.");
+  };
+  if ($("imShare")) $("imShare").onclick = async () => {
+    try{ await navigator.share({files:[file], title:"Orçamento"}); pronto("Imagem enviada."); }catch(e){ if (!e || e.name !== "AbortError") toast("Não consegui compartilhar."); }
+  };
+  $("imSave").onclick = () => { const a = document.createElement("a"); a.href = url; a.download = "orcamento-farmacia.png"; a.click(); pronto("Imagem salva no aparelho."); };
 }
 async function copiarOrcamento(){
   const txt = textoOrcamento();
