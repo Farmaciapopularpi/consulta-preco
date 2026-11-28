@@ -398,7 +398,12 @@ function lerComprovante(t){
   let m = T.match(/(\d{2})\s?\/\s?(\d{2})\s?\/\s?(\d{4}|\d{2})/);
   if (m) o.data = `${m[3].length === 2 ? "20" + m[3] : m[3]}-${m[2]}-${m[1]}`;
   else if ((m = T.match(/(\d{1,2})\s*(?:de\s*)?(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?\s*(?:de\s*)?(\d{4})/i))) o.data = `${m[3]}-${String(MES[m[2].toLowerCase()]).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
-  m = T.match(/(?:^|[^\d])([01]\d|2[0-3])\s?[:h]\s?([0-5]\d)(?:\s?:\s?([0-5]\d))?/); if (m) o.hora = `${m[1]}:${m[2]}${m[3] ? ":" + m[3] : ""}`;
+  // hora: só confia quando está junto da data, de "às/hora/horário" ou tem segundos; hora solta costuma ser o relógio do celular
+  const reH = /(?:^|[^\d])([01]\d|2[0-3])\s?[:h]\s?([0-5]\d)(?:\s?:\s?([0-5]\d))?/, reD = /\d{2}\s?\/\s?\d{2}\s?\/\s?\d{2,4}|\d{1,2}\s*(?:de\s*)?(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)/i;
+  let hBoa = null, hSolta = null;
+  L.forEach((l, i) => { const x = l.match(reH); if (!x) return; const h = `${x[1]}:${x[2]}${x[3] ? ":" + x[3] : ""}`;
+    if (!hBoa && (x[3] || reD.test(l) || /\b(?:às|as|hora|horário|horario)\b/i.test(l) || reD.test(L[i-1] || "") && /hora|horário/i.test(L[i-1] || ""))) hBoa = h; else if (!hSolta) hSolta = h; });
+  if (hBoa) o.hora = hBoa; else if (hSolta) { o.horaIncerta = hSolta; }
   m = T.replace(/\s/g, "").match(/E\d{8}[A-Za-z0-9]{23}/); if (m) o.e2e = m[0];
   for (let i = 0; i < L.length && !o.pagador; i++){
     if (/^(de|origem|pagador|quem pagou|dados do pagador|remetente)\b/i.test(L[i])){
@@ -428,7 +433,7 @@ async function escolher(file){
       await pg.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
       R.fonte = "texto do PDF";
     } else canvas = canvasDe(await imgDeArquivo(file), 1600);
-    R.foto = await toBlob(cinza(canvasDe(canvas, 720)), 0.6);   // cópia leve para guardar
+    R.foto = await toBlob(cinza(canvasDe(canvas, 560)), 0.45);   // cópia leve para guardar (fica 60 dias no banco)
     R.prev = URL.createObjectURL(R.foto);
     desenharRasc();
     if (texto.replace(/\s/g, "").length < 30){
@@ -438,8 +443,12 @@ async function escolher(file){
     R.texto = texto.slice(0, 4000);
     R.lido = lerComprovante(texto);
     for (const k of ["valor","data","hora","pagador","e2e"]) if (R.lido[k] != null) R.c[k] = R.lido[k];
-    const av = [];
-    if (R.lido.valor == null || R.lido.hora == null) av.push("Não consegui ler tudo. Confira valor, data e hora olhando o comprovante.");
+    const av = [], falta = [];
+    if (R.lido.hora == null) falta.push("hora");
+    if (!R.lido.pagador) falta.push("nome de quem pagou");
+    if (falta.length) R.lido.incompleto = falta;
+    if (falta.length && R.lido.valor != null) av.push(`⚠️ Comprovante incompleto: não aparece ${falta.join(" nem ")}. Parece ser só a tela "Pix enviado". Peça ao cliente para tocar em "Abrir comprovante" e anexe a foto do comprovante completo.${falta.includes("hora") ? " Se não der, digite a hora do PIX olhando o celular do cliente." : ""}`);
+    else if (R.lido.valor == null || R.lido.hora == null) av.push("Não consegui ler tudo. Confira valor, data e hora olhando o comprovante.");
     if (R.lido.situacao) av.push(`O comprovante parece ser de PIX ${R.lido.situacao.toUpperCase()}, não de pagamento concluído.`);
     if (R.lido.recebedorDoc) av.push(`Confira o recebedor: aparece o documento ${R.lido.recebedorDoc}, que não é da farmácia.`);
     if (R.lido.semPix) av.push("Não encontrei a palavra PIX neste comprovante.");
@@ -488,7 +497,7 @@ async function enviar(){
 const ST_COR = s => !s ? "cp-mut" : s === "OK" ? "cp-ok" : /SEM PIX|DUPLIC|MENOR|MAIOR/.test(s) ? "cp-bad" : /FORA/.test(s) ? "cp-mut" : "cp-warn";
 async function verImagem(id){
   const z = document.createElement("div"); z.className = "cp-zoom"; z.innerHTML = '<span class="cp-spin"></span>'; z.onclick = () => z.remove(); document.body.appendChild(z);
-  try{ const r = await rpc("comp_imagem", { p_token: SESSION.token, p_id: id }); z.innerHTML = r ? `<img src="data:image/jpeg;base64,${r}" alt="Comprovante">` : '<p style="color:#fff">Imagem não disponível.</p>'; }
+  try{ const r = await rpc("comp_imagem", { p_token: SESSION.token, p_id: id }); z.innerHTML = r ? `<img src="data:image/jpeg;base64,${r}" alt="Comprovante">` : '<p style="color:#fff">Foto não disponível. As fotos ficam guardadas por 60 dias; os dados do comprovante continuam salvos.</p>'; }
   catch(e){ z.innerHTML = `<p style="color:#fff">${esc(msgErro(e))}</p>`; }
 }
 
@@ -523,7 +532,7 @@ function desenharAdmin(){
   if (!l.length){ $("cpaLista").innerHTML = "<p>Nenhum comprovante neste dia.</p>"; return; }
   $("cpaLista").innerHTML = `<p style="margin:8px 0 0">${l.length} comprovantes · ${money(l.reduce((t, c) => t + +c.valor, 0))}</p><div class="cp-tw"><table><thead><tr><th></th><th>Hora</th><th class="cp-n">Valor</th><th>Colaborador</th><th>Pagador</th><th>Venda</th><th>Situação</th></tr></thead><tbody>` +
     l.map(c => `<tr><td><button class="cp-th" data-img="${c.id}">🧾</button></td><td>${esc(String(c.hora).slice(0, 5))}</td><td class="cp-n">${money(+c.valor)}</td><td>${esc(c.colaborador)}<br><small style="color:var(--muted)">${esc(c.loja)}</small></td><td>${esc(c.pagador || "")}</td><td>${esc(c.lanc || "")}</td>
-      <td>${c.status ? `<span class="cp-chip ${ST_COR(c.status)}">${esc(c.status)}</span>` : ""}${c.lido_por === "manual" ? ' <span class="cp-chip cp-warn">digitado</span>' : (c.editado && c.editado.length ? ` <span class="cp-chip cp-warn">alterou ${esc(c.editado.join(", "))}</span>` : "")}</td></tr>`).join("") + "</tbody></table></div>";
+      <td>${c.status ? `<span class="cp-chip ${ST_COR(c.status)}">${esc(c.status)}</span>` : ""}${c.lido_por === "manual" ? ' <span class="cp-chip cp-warn">digitado</span>' : (c.editado && c.editado.length ? ` <span class="cp-chip cp-warn">alterou ${esc(c.editado.join(", "))}</span>` : "")}${c.lido && c.lido.incompleto && c.lido.incompleto.length ? ' <span class="cp-chip cp-warn">incompleto</span>' : ""}</td></tr>`).join("") + "</tbody></table></div>";
   $("cpaLista").querySelectorAll("[data-img]").forEach(b => b.onclick = () => verImagem(+b.dataset.img));
 }
 
@@ -546,7 +555,8 @@ $("cpaCruzar").onclick = async () => {
       pagador: c.pagador, e2e: c.e2e, lanc: c.lanc, hash: c.hash, criadoEm: Date.parse(c.criado_em) || 0, recebedorDoc: c.lido && c.lido.recebedorDoc,
       alertas: [ ...(c.lido_por === "manual" ? ["Valores digitados pelo colaborador (sem leitura automática)"] : []),
         ...(c.editado && c.editado.length ? ["Colaborador alterou " + c.editado.join(", ") + " (lido: " + c.editado.map(k => k === "valor" ? money(c.lido && c.lido.valor) : (c.lido && c.lido[k])).join(", ") + ")"] : []),
-        ...(c.lido && c.lido.situacao ? ["Comprovante parece " + c.lido.situacao] : []) ] }));
+        ...(c.lido && c.lido.situacao ? ["Comprovante parece " + c.lido.situacao] : []),
+        ...(c.lido && c.lido.incompleto && c.lido.incompleto.length ? ["Comprovante incompleto (sem " + c.lido.incompleto.join(" e sem ") + "): conferir"] : []) ] }));
     RES.cps = ENG.cruzarComprovantes(RES, cps); FILTRO = null; desenharRes();
     try{ await rpc("comp_salvar_status", { p_token: SESSION.token, p_itens: RES.cps.map(c => ({ id: c.id, status: c.status, obs: c.obs.join(". ") })) }); }catch(e){ toast("Cruzamento feito, mas não consegui salvar a situação: " + msgErro(e)); }
   }catch(e){ console.error(e); toast("Erro ao cruzar: " + e.message); }
