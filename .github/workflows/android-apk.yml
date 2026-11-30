@@ -76,7 +76,9 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
           mkdir -p ../../saida
-          keytool -printcert -jarfile app/build/outputs/apk/debug/app-debug.apk | grep -q "Farmacia Mais Popular" || { echo "APK sem a chave fixa"; exit 1; }
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee certs.txt
+          grep -q "Farmacia Mais Popular" certs.txt || { echo "APK sem a chave fixa"; exit 1; }
           cp app/build/outputs/apk/debug/app-debug.apk ../../saida/ConsultaPreco.apk
           ls -la ../../saida
 
