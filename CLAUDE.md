@@ -17,6 +17,7 @@ Contexto para o Claude trabalhar neste projeto. Leia antes de qualquer alteraç�
   - Tabela `config` (chave/valor jsonb): `campanha`, `promoInicio`, `promoFim`, `updatedAt`.
   - Tabelas protegidas por RLS; o app acessa só por funções RPC (SECURITY DEFINER). **Nunca** desligue RLS nem exponha dados fora das RPCs.
   - Quando `updatedAt` muda, os celulares baixam a base nova sozinhos.
+- **App Android (.apk)**: pasta `android-app/` (Capacitor) + workflow `.github/workflows/android-apk.yml`. O app abre o site oficial, então mudanças no `index.html` já valem no app sem reinstalar. O GitHub gera o .apk sozinho quando algo em `android-app/` muda e publica em Releases → "App Android". No app, `appNativo()` detecta o Android e o compartilhamento de imagem usa os plugins Share/Filesystem.
 - **Preços e promoções NÃO são alterados por aqui.** Isso é feito em outra conversa do Claude (claude.ai), a partir dos PDFs do Linx. Não edite preços no código.
 
 ## Funções do app (não quebrar)
