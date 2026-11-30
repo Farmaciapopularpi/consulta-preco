@@ -1,0 +1,12 @@
+{
+  "appId": "br.com.farmaciamaispopular.consultapreco",
+  "appName": "Consulta Preço",
+  "webDir": "www",
+  "server": {
+    "url": "https://farmaciapopularpi.github.io/consulta-preco/",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#D7141A"
+  }
+}
