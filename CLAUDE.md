@@ -9,7 +9,8 @@ Contexto para o Claude trabalhar neste projeto. Leia antes de qualquer alteraç�
 
 ## Como o projeto funciona
 - **Site estático (PWA)** publicado pelo GitHub Pages: https://farmaciapopularpi.github.io/consulta-preco/
-- **Tudo fica em um arquivo só: `index.html`** (HTML + CSS + JavaScript juntos). Não há build, framework nem dependências locais. Mantenha assim (um arquivo, sem etapas de build).
+- **O app fica em `index.html`** (HTML + CSS + JavaScript juntos). Há também `comprovantes.js` (módulo de comprovantes de PIX). Não há build, framework nem dependências locais; mantenha assim, sem etapas de build.
+- Bibliotecas externas carregadas por CDN quando necessário: xlsx, pdf.js, Tesseract (OCR) e leitor de código de barras (ZXing).
 - Publicar = commit + push na branch `main`. O site atualiza em ~1 minuto.
 - **Banco de dados: Supabase** (projeto `htarbhgkmdrxgbtztile`).
   - Tabela `produtos` (k = código sem zeros à esquerda, c = código, d = descrição, p = preço normal, pp = preço promocional, f = fabricante). ~6.400 itens.
@@ -30,6 +31,7 @@ Contexto para o Claude trabalhar neste projeto. Leia antes de qualquer alteraç�
   - **entrega**: taxa de R$ 2,00 abaixo de R$ 35; grátis a partir de R$ 35 (constantes `ENTREGA_TAXA` e `ENTREGA_GRATIS_A_PARTIR`); interruptor salvo em `fmp_cesta_entrega`;
   - copiar orçamento em texto (WhatsApp) e gerar imagem PNG (canvas com logo), com Copiar imagem / Compartilhar / Baixar;
   - depois de enviar, pergunta se limpa a cesta para o próximo cliente.
+- **Comprovantes de PIX**: colaboradores enviam os comprovantes e o gerente faz a conciliação do dia.
 - **Painel do gerente** (engrenagem): colaboradores agrupados por loja (acordeão com animação de 0,5 s, busca, filtro, A–Z), aprovar/ativar/desativar, campanha e datas, base de preços.
 
 ## Regras de trabalho com o Romeu
