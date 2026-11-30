@@ -1624,12 +1624,21 @@ async function gerarImagem(){
 }
 function roundRect(c,x,y,w,h,r){ c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r); c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath(); }
 function cortar(c, s, max){ if (c.measureText(s).width <= max) return s; while (s.length && c.measureText(s+"…").width > max) s = s.slice(0,-1); return s.trim()+"…"; }
+/* No app Android (Capacitor), compartilha pelo menu nativo do celular */
+function appNativo(){ return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); }
+async function compartilharNativo(blob){
+  const b64 = await new Promise((ok, err) => { const f = new FileReader(); f.onload = () => ok(String(f.result).split(",")[1]); f.onerror = err; f.readAsDataURL(blob); });
+  const P = window.Capacitor.Plugins;
+  const w = await P.Filesystem.writeFile({ path: "orcamento-farmacia.png", data: b64, directory: "CACHE" });
+  await P.Share.share({ title: "Orçamento", files: [w.uri], dialogTitle: "Enviar orçamento" });
+}
 async function enviarImagem(){
   if (!CESTA.length) return;
   const blob = await gerarImagem();
   const file = new File([blob], "orcamento-farmacia.png", {type:"image/png"});
   const url = URL.createObjectURL(blob);
-  const podeShare = !!(navigator.canShare && navigator.canShare({files:[file]}));
+  const NATIVO = appNativo();
+  const podeShare = NATIVO || !!(navigator.canShare && navigator.canShare({files:[file]}));
   const ov = $("overlay");
   ov.innerHTML = `<div class="sheet" role="dialog">
     <span class="tag y">🖼️ Imagem do orçamento</span>
@@ -1637,7 +1646,7 @@ async function enviarImagem(){
     <div class="row" style="margin-top:14px"><button class="bigbtn btn-red" id="imCopy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copiar imagem</button></div>
     <div class="row" style="gap:8px">
       ${podeShare?'<button class="bigbtn btn-yellow" id="imShare" style="font-size:15px">Compartilhar</button>':""}
-      <button class="bigbtn btn-ghost" id="imSave" style="font-size:15px">Baixar</button>
+      ${NATIVO?"":'<button class="bigbtn btn-ghost" id="imSave" style="font-size:15px">Baixar</button>'}
     </div>
     <div class="row"><button class="bigbtn btn-ghost" id="imClose" style="font-size:14px;border:0;color:var(--muted)">Fechar</button></div></div>`;
   ov.classList.remove("hidden");
@@ -1652,9 +1661,12 @@ async function enviarImagem(){
     else toast(podeShare ? "Este aparelho não deixa copiar imagem. Use Compartilhar." : "Este navegador não deixa copiar imagem. Use Baixar.");
   };
   if ($("imShare")) $("imShare").onclick = async () => {
-    try{ await navigator.share({files:[file], title:"Orçamento"}); pronto("Imagem enviada."); }catch(e){ if (!e || e.name !== "AbortError") toast("Não consegui compartilhar."); }
+    try{
+      if (NATIVO) await compartilharNativo(blob); else await navigator.share({files:[file], title:"Orçamento"});
+      pronto("Imagem enviada.");
+    }catch(e){ const m = String((e && (e.message || e.name)) || ""); if (!/abort|cancel/i.test(m)) toast("Não consegui compartilhar."); }
   };
-  $("imSave").onclick = () => { const a = document.createElement("a"); a.href = url; a.download = "orcamento-farmacia.png"; a.click(); pronto("Imagem salva no aparelho."); };
+  if ($("imSave")) $("imSave").onclick = () => { const a = document.createElement("a"); a.href = url; a.download = "orcamento-farmacia.png"; a.click(); pronto("Imagem salva no aparelho."); };
 }
 async function copiarOrcamento(){
   const txt = textoOrcamento();
