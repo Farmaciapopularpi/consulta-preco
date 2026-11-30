@@ -1,0 +1,92 @@
+name: App Android (APK)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android-app/**"
+      - ".github/workflows/android-apk.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Instalar dependências
+        run: npm install --no-audit --no-fund
+
+      - name: Criar projeto Android
+        run: npx cap add android
+
+      - name: Permissão de câmera e versão do app
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' "$M"
+          grep -n "permission\|feature" "$M"
+          G=android/app/build.gradle
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/" "$G"
+          sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" "$G"
+          grep -n "versionCode\|versionName" "$G"
+
+      - name: Ícones
+        run: |
+          base64 -d icon.png.b64 > icon.png
+          pip install --quiet pillow
+          python3 icones.py
+
+      - name: Chave de assinatura fixa
+        run: |
+          mkdir -p ~/.android
+          base64 -d debug.keystore.b64 > ~/.android/debug.keystore
+
+      - name: Sincronizar Capacitor
+        run: npx cap sync android
+
+      - name: Gerar APK
+        working-directory: android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+          mkdir -p ../../saida
+          cp app/build/outputs/apk/debug/app-debug.apk ../../saida/ConsultaPreco.apk
+          ls -la ../../saida
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ConsultaPreco-apk
+          path: saida/ConsultaPreco.apk
+
+      - name: Publicar em Releases (link fixo)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-android
+          name: App Android
+          make_latest: true
+          body: |
+            App Android da Consulta de Preço · Farmácia Mais Popular
+            Versão 1.0.${{ github.run_number }}
+            Baixe o arquivo **ConsultaPreco.apk** abaixo e instale no celular.
+          files: saida/ConsultaPreco.apk
