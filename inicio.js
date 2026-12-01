@@ -13,6 +13,9 @@ const nomePerfil = p => ({vendedor:"Vendedor", gerente:"Gerente", admin:"Adminis
 const primeiroNome = n => String(n || "").trim().split(/\s+/)[0].replace(/^./, c => c.toUpperCase());
 const iniciais = n => String(n || "?").trim().split(/\s+/).slice(0, 2).map(p => p[0]).join("").toUpperCase();
 const mesNome = per => per ? MESES[+per.split("-")[1] - 1] : MESES[new Date().getMonth()];
+const MESC = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+const perAtual = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+const mesAno = per => { if (!per) return ""; const [a, m] = per.split("-"); return MESES[+m - 1].replace(/^./, c => c.toUpperCase()) + " " + a; };
 const quando = iso => { if (!iso) return ""; const d = new Date(iso); return d.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit"}) + " às " + d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}).replace(":","h"); };
 const ICO = {
   menu:'<path d="M4 7h16M4 12h16M4 17h10"/>',
@@ -27,6 +30,7 @@ const ICO = {
   rede:'<path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/>',
   meta:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   casa:'<path d="M3 11l9-7 9 7v9H3z"/>',
+  hist:'<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-6"/><path d="M16 8h4v4"/>',
   engr:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
   chave:'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>',
   sair:'<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
@@ -135,6 +139,40 @@ document.head.insertAdjacentHTML("beforeend", `<style id="inicioCss">
   body.escuro .cp-mut{background:#2E2E33;color:#C9C9D1}
   body.escuro .cp-ok{background:#0F2E1A;color:#4ADE80} body.escuro .cp-bad{background:#3A1012;color:#FF8A8E} body.escuro .cp-warn{background:#3A2E05;color:#FFD34D}
   body.escuro .cp-msg{background:#3A2E05;color:#FFD34D}
+  /* ---- v3: histórico mensal ---- */
+  #viewHist{max-width:560px;margin:0 auto;padding:0 16px calc(28px + var(--safe-bot));width:100%;box-sizing:border-box;min-width:0}
+  .cardv .atz.esp{color:#8A5A00;background:#FFF4CC} body.escuro .cardv .atz.esp{color:#FFD34D;background:#3A2E05}
+  .cardv .atz.esp i{animation:none}
+  .cardv .links{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px}
+  .cardv .links button{border:0;background:none;color:var(--red);font-weight:700;font-size:13px;padding:6px 0;font-family:inherit;display:inline-flex;align-items:center;gap:6px}
+  .cardv .links button svg{width:16px;height:16px}
+  body.escuro .cardv .links button{color:#FF6B70}
+  .mchips{display:flex;gap:6px;overflow-x:auto;padding:0 2px 12px;scrollbar-width:none;max-width:100%}
+  .mchips button{flex:none;border:1.5px solid transparent;border-radius:14px;padding:6px 12px;font-family:inherit;font-size:12px;font-weight:700;background:none;color:var(--muted)}
+  .mchips button.on{border-color:var(--ink);color:var(--ink)}
+  .seg{display:inline-flex;background:var(--bg);border-radius:14px;padding:3px;gap:2px}
+  .seg button{border:0;border-radius:11px;padding:7px 12px;font-family:inherit;font-size:12px;font-weight:700;background:none;color:var(--muted)}
+  .seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  .gvar{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:800;padding:4px 10px;border-radius:12px;margin-top:6px}
+  .gvar.up{color:#118A3E;background:#E3F4E8} .gvar.dn{color:#B42318;background:#FDE3E1} .gvar.eq{color:var(--muted);background:var(--bg)}
+  body.escuro .gvar.up{color:#4ADE80;background:#0F2E1A} body.escuro .gvar.dn{color:#FF8A8E;background:#3A1012}
+  .graf{margin-top:16px;display:flex;align-items:flex-end;gap:6px;height:170px;padding-top:18px;position:relative}
+  .graf .col{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;border:0;background:none;padding:0;font-family:inherit;color:var(--muted)}
+  .graf .bar{width:100%;max-width:42px;border-radius:10px 10px 6px 6px;background:#E6E2DB;position:relative;transform-origin:bottom;animation:fmpBarra .7s cubic-bezier(.2,.8,.2,1) both}
+  body.escuro .graf .bar{background:#2E2E33}
+  .graf .col.on .bar{background:var(--red)} .graf .col.ok .bar{background:#9ED9B0} .graf .col.ok.on .bar{background:#118A3E}
+  body.escuro .graf .col.ok .bar{background:#1F5C34} body.escuro .graf .col.ok.on .bar{background:#22A355}
+  .graf .bar .mt{position:absolute;left:-3px;right:-3px;height:0;border-top:2px dashed var(--ink);opacity:.45}
+  .graf .col small{font-size:11px;font-weight:700} .graf .col.on small{color:var(--ink)}
+  .graf .col .vt{font-size:10px;font-weight:700;color:var(--muted);white-space:nowrap}
+  @keyframes fmpBarra{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+  .legg{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:11px;color:var(--muted)} .legg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+  .hrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px 18px;width:100%;border:0;background:none;color:var(--ink);font-family:inherit;text-align:left}
+  .hrow.on{background:var(--bg)} .hrow small{display:block;font-size:12px;color:var(--muted);margin-top:2px} .hrow .d{text-align:right;flex:none}
+  .bmeta{display:inline-block;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;margin-top:3px}
+  .bmeta.ok{background:#E3F4E8;color:#118A3E} .bmeta.no{background:#FDE3E1;color:#B42318}
+  body.escuro .bmeta.ok{background:#0F2E1A;color:#4ADE80} body.escuro .bmeta.no{background:#3A1012;color:#FF8A8E}
+  .vazio{padding:26px 18px;text-align:center;color:var(--muted);font-size:14px;line-height:1.5}
 </style>`);
 
 /* ---------- tema ---------- */
@@ -168,14 +206,24 @@ document.querySelector(".app").insertAdjacentHTML("beforeend", `
     <button class="pbtn" id="rkImg">${svg("baixar")}Baixar imagem</button></div>
   <div class="r-tit"><small id="rkPapel"></small><h1>Ranking da loja</h1><p id="rkSub"></p></div>
   <div class="chips hidden" id="rkChips"></div>
+  <div class="mchips" id="rkMeses"></div>
   <div class="cardv" id="rkResumo"></div>
   <div style="display:flex;justify-content:space-between;align-items:center;padding:20px 8px 0"><b style="font-size:17px">Vendedores</b><span style="font-size:13px;color:var(--muted)">maior → menor venda</span></div>
   <div class="lista" id="rkLista"></div>
   <p style="margin:14px 8px 0;font-size:12px;color:var(--muted)">Toque num vendedor para ver o relatório completo.</p>
 </main>
+<main id="viewHist" class="hidden">
+  <div class="h-top"><button class="rbtn js-menu" aria-label="Abrir menu">${svg("menu")}</button><button class="rbtn" id="hiOlho" aria-label="Mostrar valores">${svg("olho")}</button></div>
+  <div class="r-tit"><small id="hiPapel"></small><h1>Meses anteriores</h1><p id="hiSub"></p></div>
+  <div class="chips hidden" id="hiEsc"></div>
+  <div class="cardv" id="hiCard"></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;padding:20px 8px 0"><b style="font-size:17px">Mês a mês</b><span style="font-size:13px;color:var(--muted)">mais recente primeiro</span></div>
+  <div class="lista" id="hiLista"></div>
+</main>
 <main id="viewRede" class="hidden">
   <div class="h-top"><button class="rbtn js-menu" aria-label="Abrir menu">${svg("menu")}</button><button class="rbtn js-tema" aria-label="Tema"></button></div>
   <div class="r-tit"><small>ADMINISTRADOR</small><h1>Visão da rede</h1><p id="rdSub"></p></div>
+  <div class="mchips" id="rdMeses"></div>
   <div class="cardv" id="rdResumo"></div>
   <div class="lista" id="rdLista"></div>
 </main>`);
@@ -184,7 +232,7 @@ document.querySelector("header").insertAdjacentHTML("afterbegin", `<button class
 aplicaTema(document.body.classList.contains("escuro"));
 
 /* ---------- navegação ---------- */
-const NOVAS = ["viewHome","viewRank","viewRede"];
+const NOVAS = ["viewHome","viewRank","viewRede","viewHist"];
 let atendimento = false;           // true quando a pessoa entrou na consulta pelo menu
 let atual = "viewHome";
 const showAnt = window.show;
@@ -217,6 +265,7 @@ function irPara(dest){
     else if (dest === "meta") abreMeta();
     else if (dest === "rank") abreRanking();
     else if (dest === "rede") abreRede();
+    else if (dest === "hist") abreHist();
     else if (dest === "painel") openAdmin();
     else if (dest === "senha") trocarSenha();
     else if (dest === "sair") confirmBox("Sair do app neste aparelho?", () => doLogout());
@@ -228,6 +277,7 @@ function itensMenu(){
   const p = perfil(), I = [];
   I.push(["home","casa","Início"],["scan","scan","Consultar preço"],["cesta","cesta","Cesta / orçamento"],["comp","pix","Comprovantes PIX"]);
   if (p !== "admin") I.push(["meta","meta","Minha meta"]);
+  I.push(["hist","hist","Meses anteriores"]);
   if (p === "gerente") I.push(["rank","ranking","Ranking da loja"]);
   if (p === "admin") I.push(["#","","GESTÃO"],["rede","rede","Visão da rede"],["rank","ranking","Rankings das lojas"],["painel","engr","Preços e usuários"]);
   I.push(["#","","CONTA"],["tema", "lua", ""],["senha","chave","Trocar minha senha"],["sair","sair","Sair"]);
@@ -235,7 +285,7 @@ function itensMenu(){
 }
 function desenhaGaveta(){
   const nav = document.getElementById("gvNav");
-  const marcado = {viewHome:"home",viewScan:"scan",viewCesta:"cesta",viewComp:"comp",viewRank:"rank",viewRede:"rede",viewAdmin:"painel"}[atual] || "";
+  const marcado = {viewHome:"home",viewScan:"scan",viewCesta:"cesta",viewComp:"comp",viewRank:"rank",viewRede:"rede",viewHist:"hist",viewAdmin:"painel"}[atual] || "";
   nav.innerHTML = `<div class="quem"><div class="avatar">${esc(iniciais(SESSION && SESSION.nome))}</div><div><b>${esc(primeiroNome(SESSION && SESSION.nome))}</b><span>${esc(nomePerfil(perfil()).toUpperCase())} · ${esc(((SESSION && SESSION.loja) || "").toUpperCase())}</span></div></div>` +
     itensMenu().map(([d, ic, t]) => d === "#" ? `<div class="grupo">${t}</div>` :
       d === "tema" ? `<button class="it" data-tema="1"><span class="js-tema-ic">${svg(document.body.classList.contains("escuro") ? "sol" : "lua")}</span><span id="gvTemaTxt">${document.body.classList.contains("escuro") ? "Tema claro" : "Tema escuro"}</span></button>` :
@@ -284,14 +334,18 @@ function desenhaHome(){
   let tiles = `<button class="tile larga" data-ir="scan">${svg("scan")}<b>Consultar preço</b></button>
     <button class="tile" data-ir="cesta">${svg("cesta","ic-y")}<b>Cesta</b></button>
     <button class="tile" data-ir="comp">${svg("pix","ic-b")}<b>Comprovantes PIX</b></button>`;
-  if (p === "gerente") tiles += `<button class="tile" data-ir="rank">${svg("ranking","ic-r")}<b>Ranking da loja</b></button><button class="tile" data-ir="meta">${svg("meta","ic-g")}<b>Meta da loja</b></button>`;
-  if (p === "vendedor") tiles += `<button class="tile" data-ir="meta" style="grid-column:span 2;flex-direction:row;align-items:center;justify-content:flex-start;min-height:0">${svg("meta","ic-g")}<b>Minha meta</b></button>`;
-  if (p === "admin") tiles += `<button class="tile" data-ir="rede">${svg("rede","ic-r")}<b>Visão da rede</b></button><button class="tile" data-ir="rank">${svg("ranking","ic-g")}<b>Rankings</b></button>`;
+  const largo = (d, ic, cor, t) => `<button class="tile" data-ir="${d}" style="grid-column:span 2;flex-direction:row;align-items:center;justify-content:flex-start;min-height:0">${svg(ic, cor)}<b>${t}</b></button>`;
+  if (p === "gerente") tiles += `<button class="tile" data-ir="rank">${svg("ranking","ic-r")}<b>Ranking da loja</b></button><button class="tile" data-ir="meta">${svg("meta","ic-g")}<b>Meta da loja</b></button>` + largo("hist","hist","ic-b","Meses anteriores");
+  if (p === "vendedor") tiles += `<button class="tile" data-ir="meta">${svg("meta","ic-g")}<b>Minha meta</b></button><button class="tile" data-ir="hist">${svg("hist","ic-r")}<b>Meses anteriores</b></button>`;
+  if (p === "admin") tiles += `<button class="tile" data-ir="rede">${svg("rede","ic-r")}<b>Visão da rede</b></button><button class="tile" data-ir="rank">${svg("ranking","ic-g")}<b>Rankings</b></button>` + largo("hist","hist","ic-b","Meses anteriores");
   const T = document.getElementById("hTiles"); T.innerHTML = tiles;
   T.querySelectorAll("[data-ir]").forEach(b => b.onclick = () => irPara(b.dataset.ir));
   pintaCard();
   carregaVendas();
 }
+const espera = per => `<div class="atz esp"><i></i>Aguardando o 1º relatório de ${mesNome(per)}</div>`;
+const links = meta => `<div class="links"><button data-hist="1">${svg("hist")}Meses anteriores</button>${meta ? '<button data-meta="1">Ver meta</button>' : ""}</div>`;
+const ligaLinks = el => { const h = el.querySelector("[data-hist]"), m = el.querySelector("[data-meta]"); if (h) h.onclick = () => irPara("hist"); if (m) m.onclick = () => abreMeta(); };
 const atz = t => t ? `<div class="atz"><i></i>Atualizado em ${esc(quando(t))}</div>` : "";
 function pintaCard(){
   const p = perfil(), corpo = document.getElementById("hCorpo"), olho = document.getElementById("hOlho");
@@ -301,10 +355,16 @@ function pintaCard(){
     const L = (REDE && REDE.lojas) || [];
     const vend = L.reduce((a, l) => a + Number(l.vendido || 0), 0), meta = L.reduce((a, l) => a + Number(l.meta || 0), 0);
     document.getElementById("hTitulo").textContent = "Vendido pela rede em " + mesNome(REDE && REDE.periodo);
-    corpo.innerHTML = !L.length ? `<div class="aviso">Ainda não há relatório de vendas importado.</div>` :
+    if (!L.length){
+      corpo.innerHTML = `${espera(REDE && REDE.periodo)}<div class="lab">Geral · rede</div><div class="big">${visivel ? brl(0) : OCULTO}</div>
+        <div class="sep"></div><div class="lab">Meta da rede</div><div class="mid" style="color:var(--muted);font-size:18px">Ainda não definida</div>${links(false)}${promo}`;
+      ligaLinks(corpo); return;
+    }
+    corpo.innerHTML =
       `${atz(L.reduce((m, l) => (l.atualizado_em && (!m || l.atualizado_em > m)) ? l.atualizado_em : m, ""))}<div class="lab">Geral · ${L.length} lojas</div><div class="big" id="hV1">${OCULTO}</div>
        <div class="sep"></div><div class="lab">Meta da rede</div><div class="mid" id="hV2">${OCULTO}</div>
-       <div class="rod"><span>${meta ? (visivel ? pct(vend / meta) + " da meta" : "") : ""}</span></div>${promo}`;
+       <div class="rod"><span>${meta ? (visivel ? pct(vend / meta) + " da meta" : "") : ""}</span></div>${links(false)}${promo}`;
+    ligaLinks(corpo);
     if (visivel && L.length){ animaNumero(document.getElementById("hV1"), vend); animaNumero(document.getElementById("hV2"), meta); }
     return;
   }
@@ -315,11 +375,15 @@ function pintaCard(){
   }
   olho.style.visibility = "";
   if (!VENDAS){ corpo.innerHTML = `<div class="lab">Geral</div><div class="big">${OCULTO}</div><div class="sep"></div><div class="lab">Genéricos e similares</div><div class="mid">${OCULTO}</div>`; return; }
-  if (!VENDAS.periodo){ corpo.innerHTML = `<div class="aviso">Ainda não há relatório de vendas importado.</div>${promo}`; olho.style.visibility = "hidden"; return; }
+  if (!VENDAS.tem_relatorio){
+    corpo.innerHTML = `${espera(VENDAS.periodo)}<div class="lab">Geral</div><div class="big">${visivel ? brl(0) : OCULTO}</div>
+      <div class="sep"></div><div class="lab">Genéricos e similares</div><div class="mid">${visivel ? brl(0) : OCULTO}</div>${links(true)}${promo}`;
+    ligaLinks(corpo); return;
+  }
   corpo.innerHTML = `${atz(VENDAS.atualizado_em)}<div class="lab">Geral</div><div class="big" id="hV1">${OCULTO}</div>
     <div class="sep"></div><div class="lab">Genéricos e similares</div><div class="mid" id="hV2">${OCULTO}</div>
-    <div class="rod"><span></span><button data-ir="meta">Ver meta</button></div>${promo}`;
-  corpo.querySelector("[data-ir]").onclick = () => abreMeta();
+    ${links(true)}${promo}`;
+  ligaLinks(corpo);
   if (visivel){ animaNumero(document.getElementById("hV1"), VENDAS.geral); animaNumero(document.getElementById("hV2"), VENDAS.genericos); }
 }
 document.getElementById("hOlho").onclick = () => { visivel = !visivel; pintaCard(); };
@@ -340,7 +404,7 @@ async function carregaVendas(){
 /* ---------- minha meta ---------- */
 function abreMeta(){
   const v = VENDAS, ov = document.getElementById("overlay");
-  if (!v || !v.periodo){ toast("Ainda não há relatório de vendas importado."); return; }
+  if (!v || !v.periodo){ toast("Carregando…"); return; }
   const meta = Number(v.loja_meta || 0), vend = Number(v.loja_vendido || 0);
   const hoje = new Date(), [a, m] = v.periodo.split("-").map(Number), dm = new Date(a, m, 0).getDate();
   const mesAtual = hoje.getFullYear() === a && hoje.getMonth() + 1 === m;
@@ -349,7 +413,7 @@ function abreMeta(){
   ov.innerHTML = `<div class="sheet" role="dialog"><span class="tag y">${svg("meta")} ${perfil() === "gerente" ? "Meta da loja" : "Minha meta"}</span>
     <div class="pname" style="font-size:18px;margin-top:10px">Loja ${esc(v.loja)} · ${mesNome(v.periodo)}</div>
     <div style="margin-top:12px">
-      <div class="met"><span>Meta da loja</span><b>${meta ? brl(meta) : "—"}</b></div>
+      <div class="met"><span>Meta da loja</span><b>${meta ? brl(meta) : "Ainda não definida"}</b></div>
       <div class="met"><span>Vendido pela loja</span><b>${brl(vend)}</b></div>
       <div class="met"><span>Atingido</span><b style="color:var(--ok)">${meta ? pct(vend / meta) : "—"}</b></div>
       <div class="met"><span>Falta para a meta</span><b>${meta ? brl(falta) : "—"}</b></div>
@@ -358,7 +422,7 @@ function abreMeta(){
       <div class="met"><span>Meu ticket médio</span><b>${brl(v.total_tk)}</b></div>
       <div class="met"><span>Unidades que vendi</span><b>${int(v.total_und)}</b></div>` : ""}
     </div>
-    <p style="font-size:12px;color:var(--muted);margin:12px 0 0">Atualizado em ${esc(quando(v.atualizado_em))}</p>
+    <p style="font-size:12px;color:var(--muted);margin:12px 0 0">${v.atualizado_em ? "Atualizado em " + esc(quando(v.atualizado_em)) : "Aguardando o 1º relatório de " + mesNome(v.periodo) + ". A meta aparece aqui assim que for informada."}</p>
     <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="mtFechar">Fechar</button></div></div>`;
   ov.classList.remove("hidden");
   document.getElementById("mtFechar").onclick = closeResult;
@@ -367,9 +431,15 @@ function abreMeta(){
 
 /* ---------- ranking ---------- */
 const LOJAS = ["Valença","Novo Oriente","Pimenteiras","Inhuma","Ipiranga","Elesbão Veloso"];
-let RANK = null, lojaSel = null;
-async function abreRanking(loja){
+let RANK = null, lojaSel = null, perRank = null;
+function chipsMes(el, meses, sel, cb){
+  const todos = [perAtual()].concat((meses || []).filter(m => m !== perAtual()).sort().reverse());
+  el.innerHTML = todos.map(m => `<button class="${m === sel ? "on" : ""}" data-m="${m}">${m === perAtual() ? "Este mês" : MESC[+m.split("-")[1] - 1] + "/" + m.slice(2, 4)}</button>`).join("");
+  el.querySelectorAll("[data-m]").forEach(b => b.onclick = () => cb(b.dataset.m));
+}
+async function abreRanking(loja, per){
   if (loja) lojaSel = loja;
+  perRank = per || (loja ? perRank : null) || perAtual();
   show("viewRank");
   const p = perfil();
   document.getElementById("rkPapel").textContent = (nomePerfil(p) + (p === "admin" ? "" : " · " + (SESSION.loja || ""))).toUpperCase();
@@ -381,17 +451,18 @@ async function abreRanking(loja){
     ch.querySelectorAll("[data-l]").forEach(b => b.onclick = () => abreRanking(b.dataset.l));
   }
   document.getElementById("rkLista").innerHTML = `<div class="vrow" style="color:var(--muted)">Carregando…</div>`;
-  try{ RANK = await rpc("vendas_ranking", {p_token: SESSION.token, p_loja: p === "admin" ? lojaSel : null}); }
+  try{ RANK = await rpc("vendas_ranking", {p_token: SESSION.token, p_loja: p === "admin" ? lojaSel : null, p_periodo: perRank}); }
   catch(e){ document.getElementById("rkLista").innerHTML = `<div class="vrow">${esc(msgErro(e))}</div>`; return; }
   const r = RANK, meta = Number(r.meta || 0), vend = Number(r.vendido || 0);
+  chipsMes(document.getElementById("rkMeses"), r.meses, r.periodo, m => abreRanking(null, m));
   document.getElementById("rkSub").textContent = `Loja ${r.loja} · ${mesNome(r.periodo)}${r.atualizado_em ? " · atualizado " + quando(r.atualizado_em) : ""}`;
-  document.getElementById("rkResumo").innerHTML = !r.periodo ? `<div class="aviso">Ainda não há relatório de vendas importado.</div>` :
+  document.getElementById("rkResumo").innerHTML = !r.tem_relatorio ? `<div class="cab"><span>Vendido pela loja</span></div><div class="big" style="font-size:30px">${brl(0)}</div><div class="atz esp" style="margin-top:12px"><i></i>Aguardando o 1º relatório de ${mesNome(r.periodo)}</div>` :
     `<div class="cab"><span>Vendido pela loja</span></div><div class="big" style="font-size:30px">${brl(vend)}</div>
      <div class="kgrid"><div><span>Meta</span><b>${meta ? brl(meta) : "—"}</b></div><div><span>Atingido</span><b style="color:var(--ok)">${meta ? pct(vend / meta) : "—"}</b></div>
      <div><span>Falta</span><b>${meta ? brl(Math.max(0, meta - vend)) : "—"}</b></div><div><span>Média por dia</span><b>${brl(vend / diasNoPeriodo(r.periodo))}</b></div>
      <div><span>Unidades</span><b>${int(r.unidades)}</b></div><div><span>Vendedores</span><b>${int(r.vendedores)}</b></div></div>`;
   document.getElementById("rkLista").innerHTML = (r.lista || []).map((v, i) => `<button class="vrow" data-i="${i}"><span class="pos ${i < 3 ? "p" + (i + 1) : ""}">${i + 1}</span>
-    <span class="nm"><span class="l1"><b>${esc(v.nome)}</b><b>${brl(v.geral)}</b></span><span class="l2" style="display:block">Genéricos ${brl(v.genericos)} · Tk ${brl(v.total_tk)} · ${int(v.total_und)} und.</span></span></button>`).join("") || `<div class="vrow" style="color:var(--muted)">Sem vendedores nesse relatório.</div>`;
+    <span class="nm"><span class="l1"><b>${esc(v.nome)}</b><b>${brl(v.geral)}</b></span><span class="l2" style="display:block">Genéricos ${brl(v.genericos)} · Tk ${brl(v.total_tk)} · ${int(v.total_und)} und.</span></span></button>`).join("") || `<div class="vrow" style="color:var(--muted)">${r.tem_relatorio ? "Sem vendedores nesse relatório." : "O ranking aparece quando o primeiro relatório do mês for importado."}</div>`;
   document.querySelectorAll("#rkLista [data-i]").forEach(b => b.onclick = () => detalheVendedor(r.lista[+b.dataset.i], +b.dataset.i + 1));
 }
 function diasNoPeriodo(per){
@@ -411,12 +482,18 @@ function detalheVendedor(v, pos){
       <div class="met"><span>Ticket médio da perfumaria</span><b>${v.perf_tk ? brl(v.perf_tk) : "—"}</b></div>
       ${v.perf_vd != null ? `<div class="met"><span>Venda de perfumaria</span><b>${brl(v.perf_vd)}</b></div>` : ""}
       <div class="met"><span>Parte nas vendas da loja</span><b>${tot ? pct(v.geral / tot) : "—"}</b></div>
-    </div><div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="dvFechar">Fechar</button></div></div>`;
+    </div><div id="dvEvo" style="margin-top:14px"><div style="font-size:13px;color:var(--muted)">Carregando evolução…</div></div><div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="dvFechar">Fechar</button></div></div>`;
   ov.classList.remove("hidden");
   document.getElementById("dvFechar").onclick = closeResult;
   ov.onclick = e => { if (e.target === ov) closeResult(); };
+  rpc("vendas_historico", {p_token: SESSION.token, p_loja: RANK.loja, p_nome: v.nome}).then(h => {
+    const el = document.getElementById("dvEvo"); if (!el) return;
+    const M = (h.meses || []).slice(-6);
+    el.innerHTML = M.length < 2 ? `<div style="font-size:13px;color:var(--muted)">A evolução aparece quando houver pelo menos 2 meses importados.</div>` :
+      `<b style="font-size:14px">Evolução mês a mês</b>${variacao(M, M.length - 1, "geral")}${grafico(M, M.length - 1, "geral", false, true)}`;
+  }).catch(() => { const el = document.getElementById("dvEvo"); if (el) el.innerHTML = ""; });
 }
-document.getElementById("rkImg").onclick = async () => { if (!RANK || !RANK.periodo) return; mostraImagem(await imagemRanking(RANK), `ranking-${RANK.loja}-${RANK.periodo}.png`.replace(/\s+/g, "-").toLowerCase()); };
+document.getElementById("rkImg").onclick = async () => { if (!RANK || !RANK.tem_relatorio){ toast("Ainda não há números deste mês."); return; } mostraImagem(await imagemRanking(RANK), `ranking-${RANK.loja}-${RANK.periodo}.png`.replace(/\s+/g, "-").toLowerCase()); };
 
 async function imagemRanking(r){
   const L = r.lista || [], W = 1080, PAD = 56, ROW = 92, TOP = 470;
@@ -475,14 +552,23 @@ function mostraImagem(blob, nome){
 }
 
 /* ---------- rede (admin) ---------- */
-async function abreRede(){
+let perRede = null;
+async function abreRede(per){
+  perRede = per || perAtual();
   show("viewRede");
   document.getElementById("rdLista").innerHTML = `<div class="vrow" style="color:var(--muted)">Carregando…</div>`;
-  try{ REDE = await rpc("vendas_rede", {p_token: SESSION.token}); }
+  let RD;
+  try{ RD = await rpc("vendas_rede", {p_token: SESSION.token, p_periodo: perRede}); }
   catch(e){ document.getElementById("rdLista").innerHTML = `<div class="vrow">${esc(msgErro(e))}</div>`; return; }
-  const L = REDE.lojas || [], vend = L.reduce((a, l) => a + Number(l.vendido || 0), 0), meta = L.reduce((a, l) => a + Number(l.meta || 0), 0);
+  if (RD.periodo === perAtual()) REDE = RD;
+  chipsMes(document.getElementById("rdMeses"), RD.meses, RD.periodo, m => abreRede(m));
+  const L = RD.lojas || [], vend = L.reduce((a, l) => a + Number(l.vendido || 0), 0), meta = L.reduce((a, l) => a + Number(l.meta || 0), 0);
   const und = L.reduce((a, l) => a + Number(l.unidades || 0), 0), vds = L.reduce((a, l) => a + Number(l.vendedores || 0), 0);
-  document.getElementById("rdSub").textContent = `${L.length} lojas · ${mesNome(REDE.periodo)}`;
+  document.getElementById("rdSub").textContent = `${L.length || 6} lojas · ${mesAno(RD.periodo)}`;
+  if (!L.length){
+    document.getElementById("rdResumo").innerHTML = `<div class="cab"><span>Vendido pela rede</span></div><div class="big" style="font-size:30px">${brl(0)}</div><div class="atz esp" style="margin-top:12px"><i></i>Aguardando o 1º relatório de ${mesNome(RD.periodo)}</div>`;
+    document.getElementById("rdLista").innerHTML = `<div class="vazio">As lojas aparecem aqui quando o primeiro relatório do mês for importado.</div>`; return;
+  }
   document.getElementById("rdResumo").innerHTML = `<div class="cab"><span>Vendido pela rede</span></div><div class="big" style="font-size:30px">${brl(vend)}</div>
     <div class="kgrid"><div><span>Meta</span><b>${brl(meta)}</b></div><div><span>Atingido</span><b style="color:var(--ok)">${meta ? pct(vend / meta) : "—"}</b></div>
     <div><span>Unidades</span><b>${int(und)}</b></div><div><span>Vendedores</span><b>${int(vds)}</b></div></div>`;
@@ -491,8 +577,89 @@ async function abreRede(){
     return `<button class="lrow" data-l="${esc(l.loja)}"><span><b>${esc(l.loja)}</b><small>Meta ${brl(l.meta)} · ${esc(quando(l.atualizado_em))}</small></span>
       <span class="d"><b>${brl(l.vendido)}</b><small style="color:${p >= .9 ? "var(--ok)" : "#B45309"};font-weight:700">${pct(p)} da meta</small></span></button>`;
   }).join("");
-  document.querySelectorAll("#rdLista [data-l]").forEach(b => b.onclick = () => abreRanking(b.dataset.l));
+  document.querySelectorAll("#rdLista [data-l]").forEach(b => b.onclick = () => abreRanking(b.dataset.l, RD.periodo));
 }
+
+/* ---------- meses anteriores ---------- */
+let HIST = null, histEsc = null, histMet = "geral", histSel = -1;
+function variacao(M, i, met){
+  if (i < 1) return `<span class="gvar eq">Primeiro mês registrado</span>`;
+  const a = Number(M[i - 1][met] || 0), b = Number(M[i][met] || 0);
+  if (!a) return `<span class="gvar eq">Sem comparação</span>`;
+  const d = (b - a) / a, cls = Math.abs(d) < .005 ? "eq" : d > 0 ? "up" : "dn";
+  return `<span class="gvar ${cls}">${cls === "up" ? "▲" : cls === "dn" ? "▼" : "="} ${pct(Math.abs(d))} vs ${MESC[+M[i - 1].periodo.split("-")[1] - 1]}</span>`;
+}
+const curto = v => v >= 1e6 ? (v / 1e6).toLocaleString("pt-BR", {maximumFractionDigits: 2}) + " mi" : v >= 1e3 ? (v / 1e3).toLocaleString("pt-BR", {maximumFractionDigits: 1}) + " mil" : int(Math.round(v));
+function grafico(M, sel, met, comMeta, mini){
+  const max = Math.max(1, ...M.map(x => Number(x[met] || 0)), ...(comMeta ? M.map(x => Number(x.meta || 0)) : [0]));
+  return `<div class="graf" style="${mini ? "height:120px" : ""}">` + M.map((x, i) => {
+    const v = Number(x[met] || 0), h = Math.max(3, v / max * 100), ok = comMeta && x.meta && Number(x.geral) >= Number(x.meta);
+    const mt = comMeta && met === "geral" && x.meta ? `<span class="mt" style="bottom:${(Number(x.meta) / max * 100) / h * 100}%"></span>` : "";
+    const parcial = x.periodo === perAtual();
+    return `<button class="col ${i === sel ? "on" : ""} ${ok ? "ok" : ""}" data-g="${i}" aria-label="${mesAno(x.periodo)}">
+      ${visivel || mini ? `<span class="vt" style="${i === sel ? "color:var(--ink)" : ""}">${curto(v)}</span>` : ""}
+      <span class="bar" style="height:${h}%;animation-delay:${i * 40}ms">${mt}</span><small>${MESC[+x.periodo.split("-")[1] - 1]}${parcial ? "*" : ""}</small></button>`;
+  }).join("") + `</div>`;
+}
+function escolhasHist(){
+  const p = perfil();
+  if (p === "vendedor") return [];
+  if (p === "gerente") return [["", "Minha loja"], ["eu", "Minhas vendas"]];
+  return [["*", "Rede"]].concat(LOJAS.map(l => [l, l.replace(" Veloso", "")]));
+}
+async function abreHist(esc){
+  show("viewHist");
+  const p = perfil(), E = escolhasHist();
+  if (esc !== undefined) histEsc = esc; else if (histEsc === null) histEsc = E.length ? E[0][0] : "";
+  histSel = -1;
+  document.getElementById("hiPapel").textContent = (nomePerfil(p) + (p === "admin" ? "" : " · " + (SESSION.loja || ""))).toUpperCase();
+  const ch = document.getElementById("hiEsc");
+  ch.classList.toggle("hidden", !E.length);
+  ch.innerHTML = E.map(([k, t]) => `<button class="${k === histEsc ? "on" : ""}" data-k="${esc_(k)}">${esc_(t)}</button>`).join("");
+  ch.querySelectorAll("[data-k]").forEach(b => b.onclick = () => abreHist(b.dataset.k));
+  document.getElementById("hiCard").innerHTML = `<div class="vazio">Carregando…</div>`; document.getElementById("hiLista").innerHTML = "";
+  try{ HIST = await rpc("vendas_historico", {p_token: SESSION.token, p_loja: histEsc || null, p_nome: null}); }
+  catch(e){ document.getElementById("hiCard").innerHTML = `<div class="vazio">${esc_(msgErro(e))}</div>`; return; }
+  pintaHist();
+}
+const esc_ = t => esc(t);
+function pintaHist(){
+  const M = (HIST && HIST.meses) || [], pessoa = !!HIST.nome, rede = HIST.loja === "*";
+  if (histSel < 0 || histSel >= M.length) histSel = M.length - 1;
+  document.getElementById("hiOlho").innerHTML = svg(visivel ? "olhoX" : "olho");
+  document.getElementById("hiSub").textContent = pessoa ? (HIST.nome + " · Loja " + HIST.loja) : rede ? "Toda a rede · 6 lojas" : "Loja " + HIST.loja;
+  if (!M.length){
+    document.getElementById("hiCard").innerHTML = `<div class="vazio">${perfil() === "vendedor" && !HIST.nome ? "Seus números ainda não estão ligados ao relatório de vendas. Peça ao administrador para vincular seu nome do Linx." : "Ainda não há meses importados."}</div>`;
+    return;
+  }
+  const x = M[histSel], v = Number(x[histMet] || 0), comMeta = !pessoa;
+  const metaTxt = comMeta && x.meta ? (Number(x.geral) >= Number(x.meta) ? `<span class="bmeta ok">✓ Bateu a meta</span>` : `<span class="bmeta no">${pct(Number(x.geral) / Number(x.meta))} da meta</span>`) : "";
+  document.getElementById("hiCard").innerHTML = `
+    <div class="cab"><span>${mesAno(x.periodo)}${x.periodo === perAtual() ? " · parcial" : ""}</span>
+      <div class="seg"><button class="${histMet === "geral" ? "on" : ""}" data-met="geral">Geral</button><button class="${histMet === "genericos" ? "on" : ""}" data-met="genericos">Genéricos</button></div></div>
+    <div class="big" style="margin-top:8px">${visivel ? brl(v) : OCULTO}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${variacao(M, histSel, histMet)}${histMet === "geral" ? metaTxt : ""}</div>
+    ${grafico(M, histSel, histMet, comMeta, false)}
+    <div class="legg"><span><i style="background:var(--red)"></i>Mês escolhido</span>${comMeta ? `<span><i style="background:#118A3E"></i>Bateu a meta</span><span><i style="border-top:2px dashed var(--ink);height:0;border-radius:0;opacity:.5"></i>Meta</span>` : ""}${M.some(m => m.periodo === perAtual()) ? "<span>* mês em andamento</span>" : ""}</div>`;
+  const card = document.getElementById("hiCard");
+  card.querySelectorAll("[data-g]").forEach(b => b.onclick = () => { histSel = +b.dataset.g; pintaHist(); });
+  card.querySelectorAll("[data-met]").forEach(b => b.onclick = () => { histMet = b.dataset.met; pintaHist(); });
+  const podeRank = !pessoa && !rede;
+  document.getElementById("hiLista").innerHTML = M.map((m, i) => ({m, i})).reverse().map(({m, i}) => {
+    const val = Number(m[histMet] || 0);
+    const mb = comMeta && histMet === "geral" && m.meta ? (Number(m.geral) >= Number(m.meta) ? `<span class="bmeta ok">✓ Meta</span>` : `<span class="bmeta no">${pct(Number(m.geral) / Number(m.meta))}</span>`) : "";
+    let vr = "";
+    if (i > 0 && Number(M[i - 1][histMet])){ const d = (val - M[i - 1][histMet]) / M[i - 1][histMet]; vr = `<span style="color:${d >= 0 ? "var(--ok)" : "#B42318"};font-weight:700">${d >= 0 ? "▲" : "▼"} ${pct(Math.abs(d))}</span>`; }
+    return `<button class="hrow ${i === histSel ? "on" : ""}" data-h="${i}"><span><b>${mesAno(m.periodo)}</b><small>${vr}${vr && podeRank ? " · " : ""}${podeRank ? "toque para ver o ranking" : ""}</small></span>
+      <span class="d"><b>${visivel ? brl(val) : OCULTO}</b><br>${mb}</span></button>`;
+  }).join("");
+  document.querySelectorAll("#hiLista [data-h]").forEach(b => b.onclick = () => {
+    const i = +b.dataset.h;
+    if (podeRank && i === histSel) return abreRanking(HIST.loja, M[i].periodo);
+    histSel = i; pintaHist(); window.scrollTo({top: 0, behavior: "smooth"});
+  });
+}
+document.getElementById("hiOlho").onclick = () => { visivel = !visivel; pintaHist(); };
 
 /* ---------- painel: perfil e nome no Linx ---------- */
 let NOMES_LINX = null;
@@ -547,5 +714,5 @@ const loginAnt = doLogin;
 doLogin = async function(e){ atendimento = false; VENDAS = null; REDE = null; return loginAnt(e); };
 if (document.getElementById("loginForm")) document.getElementById("loginForm").onsubmit = doLogin;
 if (SESSION && SESSION.token && document.getElementById("viewLogin").classList.contains("hidden")) show("viewHome");
-window.FMP_INICIO = { abreRanking, abreRede, abreMeta, irPara };
+window.FMP_INICIO = { abreRanking, abreRede, abreMeta, irPara, abreHist };
 })();
