@@ -109,11 +109,36 @@ document.head.insertAdjacentHTML("beforeend", `<style id="inicioCss">
   .lrow{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;width:100%;border:0;background:none;color:var(--ink);font-family:inherit;text-align:left}
   .lrow small{display:block;font-size:12px;color:var(--muted);margin-top:2px} .lrow .d{text-align:right}
   .met{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--bg);font-size:14px} .met span{color:var(--muted)}
+  /* ---- v2: ajuste automático à tela + tema escuro completo ---- */
+  html.escuro,html.escuro body{background:#000;color-scheme:dark}
+  main{min-width:0;box-sizing:border-box}
+  #viewHome,#viewRank,#viewRede{width:100%;box-sizing:border-box;min-width:0}
+  .chips{max-width:100%}
+  .cardv .big{font-size:clamp(24px,8.6vw,34px)}
+  .cardv .mid{font-size:clamp(19px,6.4vw,25px)}
+  .h-ola h1{font-size:clamp(26px,8.5vw,32px)} .r-tit h1{font-size:clamp(24px,7.8vw,30px)}
+  .kgrid b{font-size:clamp(14px,4.3vw,16px);overflow-wrap:anywhere} .kgrid div{min-width:0}
+  .r-tit p,.vrow .l2,.tile b,.lrow span{overflow-wrap:anywhere}
+  .vrow .l1 b:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  header{gap:8px;padding-left:12px;padding-right:12px;min-width:0}
+  header .logoimg{flex:0 1 auto;min-width:0;max-width:48%;height:auto;max-height:46px;object-fit:contain;object-position:left center}
+  header .brand{min-width:0} header .iconbtn,header .hbtn{flex:none}
+  @media (max-width:440px){header .brand{display:none} header .logoimg{margin-right:auto}}
+  .cardv .atz{display:inline-flex;align-items:center;gap:7px;margin-top:10px;font-size:12px;font-weight:700;color:var(--red);background:rgba(215,20,26,.08);padding:5px 11px;border-radius:12px}
+  .cardv .atz i{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none;animation:fmpPulsa 1.8s ease-in-out infinite}
+  @keyframes fmpPulsa{50%{opacity:.35}}
+  body.escuro .cardv .atz{color:#FF6B70;background:rgba(255,90,95,.14)}
+  body.escuro .cp-card,body.escuro .cp-tile,body.escuro .cp-sel{background:var(--card);color:var(--ink);border-color:#2E2E33;box-shadow:none}
+  body.escuro .cp-drop,body.escuro .cp-slot{border-color:#3A3A40}
+  body.escuro .cp-item{border-top-color:#2E2E33} body.escuro .cp-th{background:#2E2E33}
+  body.escuro .cp-mut{background:#2E2E33;color:#C9C9D1}
+  body.escuro .cp-ok{background:#0F2E1A;color:#4ADE80} body.escuro .cp-bad{background:#3A1012;color:#FF8A8E} body.escuro .cp-warn{background:#3A2E05;color:#FFD34D}
+  body.escuro .cp-msg{background:#3A2E05;color:#FFD34D}
 </style>`);
 
 /* ---------- tema ---------- */
 function aplicaTema(escuro){
-  document.body.classList.toggle("escuro", !!escuro);
+  document.body.classList.toggle("escuro", !!escuro); document.documentElement.classList.toggle("escuro", !!escuro);
   let m = document.querySelector('meta[name="theme-color"]');
   if (!m){ m = document.createElement("meta"); m.name = "theme-color"; document.head.appendChild(m); }
   m.content = escuro ? "#000000" : (document.body.classList.contains("na-home") ? "#F6F4F0" : "#D7141A");
@@ -266,6 +291,7 @@ function desenhaHome(){
   pintaCard();
   carregaVendas();
 }
+const atz = t => t ? `<div class="atz"><i></i>Atualizado em ${esc(quando(t))}</div>` : "";
 function pintaCard(){
   const p = perfil(), corpo = document.getElementById("hCorpo"), olho = document.getElementById("hOlho");
   olho.innerHTML = svg(visivel ? "olhoX" : "olho"); olho.setAttribute("aria-label", visivel ? "Esconder valores" : "Mostrar valores");
@@ -275,7 +301,7 @@ function pintaCard(){
     const vend = L.reduce((a, l) => a + Number(l.vendido || 0), 0), meta = L.reduce((a, l) => a + Number(l.meta || 0), 0);
     document.getElementById("hTitulo").textContent = "Vendido pela rede em " + mesNome(REDE && REDE.periodo);
     corpo.innerHTML = !L.length ? `<div class="aviso">Ainda não há relatório de vendas importado.</div>` :
-      `<div class="lab">Geral · ${L.length} lojas</div><div class="big" id="hV1">${OCULTO}</div>
+      `${atz(L.reduce((m, l) => (l.atualizado_em && (!m || l.atualizado_em > m)) ? l.atualizado_em : m, ""))}<div class="lab">Geral · ${L.length} lojas</div><div class="big" id="hV1">${OCULTO}</div>
        <div class="sep"></div><div class="lab">Meta da rede</div><div class="mid" id="hV2">${OCULTO}</div>
        <div class="rod"><span>${meta ? (visivel ? pct(vend / meta) + " da meta" : "") : ""}</span></div>${promo}`;
     if (visivel && L.length){ animaNumero(document.getElementById("hV1"), vend); animaNumero(document.getElementById("hV2"), meta); }
@@ -289,9 +315,9 @@ function pintaCard(){
   olho.style.visibility = "";
   if (!VENDAS){ corpo.innerHTML = `<div class="lab">Geral</div><div class="big">${OCULTO}</div><div class="sep"></div><div class="lab">Genéricos e similares</div><div class="mid">${OCULTO}</div>`; return; }
   if (!VENDAS.periodo){ corpo.innerHTML = `<div class="aviso">Ainda não há relatório de vendas importado.</div>${promo}`; olho.style.visibility = "hidden"; return; }
-  corpo.innerHTML = `<div class="lab">Geral</div><div class="big" id="hV1">${OCULTO}</div>
+  corpo.innerHTML = `${atz(VENDAS.atualizado_em)}<div class="lab">Geral</div><div class="big" id="hV1">${OCULTO}</div>
     <div class="sep"></div><div class="lab">Genéricos e similares</div><div class="mid" id="hV2">${OCULTO}</div>
-    <div class="rod"><span>Atualizado em ${esc(quando(VENDAS.atualizado_em))}</span><button data-ir="meta">Ver meta</button></div>${promo}`;
+    <div class="rod"><span></span><button data-ir="meta">Ver meta</button></div>${promo}`;
   corpo.querySelector("[data-ir]").onclick = () => abreMeta();
   if (visivel){ animaNumero(document.getElementById("hV1"), VENDAS.geral); animaNumero(document.getElementById("hV2"), VENDAS.genericos); }
 }
