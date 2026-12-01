@@ -50,6 +50,7 @@ document.head.insertAdjacentHTML("beforeend", `<style id="inicioCss">
   .hbtn{width:40px;height:40px;border-radius:12px;background:rgba(255,255,255,.15);color:#fff;display:grid;place-items:center;flex:none;border:0;margin-right:4px}
   .hbtn svg{width:22px;height:22px}
   body.na-home > .app > header{display:none}
+  body.na-home .strip{display:none!important}
   #viewHome,#viewRank,#viewRede{max-width:560px;margin:0 auto;padding:0 16px calc(28px + var(--safe-bot))}
   .h-top{display:flex;justify-content:space-between;align-items:center;padding:calc(16px + var(--safe-top)) 4px 0}
   .rbtn{width:44px;height:44px;border-radius:22px;border:0;background:var(--card);color:var(--ink);display:grid;place-items:center;transition:background .45s,transform .2s}
