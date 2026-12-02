@@ -126,6 +126,14 @@
   .litem .sel svg{width:16px;height:16px}
   .litem.on{background:#FDECEC} .litem.on .sel{background:var(--red);border-color:var(--red);color:#fff}
   body.escuro .litem.on{background:#3A1012}
+  .bsbar{display:flex;align-items:center;gap:8px;background:#F4F2EE;border-radius:16px;padding:4px 4px 4px 12px}
+  .bsbar svg{width:18px;height:18px;flex:none;color:var(--muted)}
+  .bsbar input{flex:1;min-width:0;border:0;background:none;font-family:inherit;font-size:15px;padding:10px 0;color:var(--ink);outline:none}
+  .bsbar button{border:0;border-radius:12px;background:var(--ink);color:var(--card);font-family:inherit;font-weight:700;font-size:13px;padding:10px 14px;cursor:pointer}
+  body.escuro .bsbar{background:#1F1F23}
+  .bssel{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;background:#FFF4CC;color:#5A4300;border-radius:12px;padding:8px 12px;font-size:13px}
+  body.escuro .bssel{background:#3A3000;color:#FFE27A}
+  .bssel button{border:0;background:none;color:var(--red);font-family:inherit;font-weight:700;font-size:13px;cursor:pointer}
   .selbar{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:10px;font-size:13px;color:var(--muted)}
   .selbar button{border:0;background:none;color:var(--red);font-family:inherit;font-weight:700;font-size:13px;cursor:pointer;padding:4px 0}
 
@@ -1727,11 +1735,19 @@ async function copiarOrcamento(){
 
 function closeResult(){ $("overlay").classList.add("hidden"); $("overlay").innerHTML = ""; }
 
+const BSEL = new Set();   /* seleção da busca: continua valendo entre uma pesquisa e outra */
 function showList(list, q){
   const ov = $("overlay");
-  ov.innerHTML = `<div class="sheet"><span class="tag">${list.length} resultado(s)</span>
+  ov.innerHTML = `<div class="sheet">
+    <form class="bsbar" id="bsForm" autocomplete="off">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="bsInput" value="${esc(q)}" placeholder="Pesquisar outro produto" enterkeyhint="search">
+      <button type="submit" aria-label="Pesquisar">Buscar</button>
+    </form>
+    <div class="bssel hidden" id="bsSel"><span id="bsSelT"></span><button id="bsLimpar" type="button">Limpar</button></div>
+    <span class="tag" style="margin-top:10px">${list.length} resultado(s)</span>
     <div class="pname" style="font-size:16px">“${esc(q)}”</div>
-    <div class="list" style="max-height:55vh;margin-top:10px">${list.map(i=>`
+    <div class="list" style="max-height:48vh;margin-top:10px">${list.map(i=>`
       <div class="litem" data-k="${esc(normCode(i.c))}" style="cursor:pointer">
         <button class="sel" aria-label="Selecionar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></button>
         <div class="n">${esc(i.d)}<span class="c">${esc(i.c)}</span></div>
@@ -1741,24 +1757,38 @@ function showList(list, q){
     <div class="row"><button class="bigbtn btn-ghost" id="rClose" style="font-size:15px">Fechar</button><button class="bigbtn btn-yellow hidden" id="selAdd" style="font-size:15px"></button></div></div>`;
   ov.classList.remove("hidden");
   $("rClose").onclick = closeResult;
-  const SEL = new Set();
+  const ks = list.map(i => normCode(i.c));
   const selUpd = () => {
-    const n = SEL.size;
-    $("selInfo").textContent = n ? `${n} selecionado(s)` : "Toque na bolinha para escolher vários";
-    $("selTodos").textContent = n === list.length ? "Limpar seleção" : "Selecionar todos";
+    const n = BSEL.size, aqui = ks.filter(k => BSEL.has(k)).length, fora = n - aqui;
+    $("selInfo").textContent = aqui ? `${aqui} selecionado(s) nesta busca` : "Toque na bolinha para escolher vários";
+    $("selTodos").textContent = aqui === ks.length ? "Desmarcar todos" : "Selecionar todos";
+    $("bsSel").classList.toggle("hidden", !n);
+    $("bsSelT").innerHTML = `🧺 <b>${n}</b> produto(s) selecionado(s)${fora ? ` · ${fora} de outra(s) busca(s)` : ""}`;
     $("selAdd").classList.toggle("hidden", !n); $("selAdd").textContent = `Adicionar ${n} à cesta`;
-    ov.querySelectorAll(".litem").forEach(el => el.classList.toggle("on", SEL.has(el.dataset.k)));
+    ov.querySelectorAll(".litem").forEach(el => el.classList.toggle("on", BSEL.has(el.dataset.k)));
   };
   ov.querySelectorAll(".litem").forEach(el => el.onclick = e => {
-    if (e.target.closest(".sel")){ e.stopPropagation(); SEL.has(el.dataset.k) ? SEL.delete(el.dataset.k) : SEL.add(el.dataset.k); selUpd(); return; }
+    if (e.target.closest(".sel")){ e.stopPropagation(); BSEL.has(el.dataset.k) ? BSEL.delete(el.dataset.k) : BSEL.add(el.dataset.k); selUpd(); return; }
     const it = DB.items[el.dataset.k]; showResult(it.c, it);
   });
-  $("selTodos").onclick = () => { if (SEL.size === list.length) SEL.clear(); else list.forEach(i => SEL.add(normCode(i.c))); selUpd(); };
+  $("selTodos").onclick = () => { if (ks.every(k => BSEL.has(k))) ks.forEach(k => BSEL.delete(k)); else ks.forEach(k => BSEL.add(k)); selUpd(); };
+  $("bsLimpar").onclick = () => { BSEL.clear(); selUpd(); };
   $("selAdd").onclick = () => {
-    let n = 0; SEL.forEach(k => { const it = DB.items[k]; if (it){ addCesta(it); n++; } });
-    closeResult(); toast(n === 1 ? "1 produto adicionado à cesta." : `${n} produtos adicionados à cesta.`);
+    let n = 0; BSEL.forEach(k => { const it = DB.items[k]; if (it){ addCesta(it); n++; } });
+    BSEL.clear(); closeResult(); toast(n === 1 ? "1 produto adicionado à cesta." : `${n} produtos adicionados à cesta.`);
+  };
+  $("bsForm").onsubmit = e => {
+    e.preventDefault();
+    const nq = $("bsInput").value.trim(); if (!nq) return;
+    const dg = nq.replace(/\D/g,"");
+    let nl = [];
+    if (dg.length >= 6 && dg.length === nq.replace(/\s/g,"").length){ const it = findCode(dg); if (it) nl = [it]; }
+    else nl = searchName(nq);
+    if (!nl.length){ toast("Nenhum produto encontrado."); return; }
+    $("bsInput").blur(); showList(nl, nq);
   };
   ov.onclick = e => { if (e.target === ov) closeResult(); };
+  selUpd();
 }
 
 /* =========================================================
@@ -1945,6 +1975,6 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && sca
 loadDB();
 </script>
 <script src="comprovantes.js?v=2"></script>
-<script src="inicio.js?v=8"></script>
+<script src="inicio.js?v=9"></script>
 </body>
 </html>
