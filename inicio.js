@@ -351,6 +351,7 @@ function irPara(dest){
     else if (dest === "rank") abreRanking();
     else if (dest === "rede") abreRede();
     else if (dest === "hist") abreHist();
+    else if (dest === "promo"){ atendimento = true; abrePromo(); }
     else if (dest === "painel") openAdmin();
     else if (dest === "senha") trocarSenha();
     else if (dest === "sair") confirmBox("Sair do app neste aparelho?", () => doLogout());
@@ -360,7 +361,7 @@ function irPara(dest){
 /* ---------- menu lateral ---------- */
 function itensMenu(){
   const p = perfil(), I = [];
-  I.push(["home","casa","Início"],["scan","scan","Consultar preço"],["cesta","cesta","Cesta / orçamento"],["comp","pix","Comprovantes PIX"]);
+  I.push(["home","casa","Início"],["scan","scan","Consultar preço"],["promo","promo","Promoções ativas"],["cesta","cesta","Cesta / orçamento"],["comp","pix","Comprovantes PIX"]);
   if (p !== "admin") I.push(["meta","meta","Minha meta"]);
   I.push(["hist","hist","Meses anteriores"]);
   if (p === "gerente") I.push(["rank","ranking","Ranking da loja"]);
@@ -370,7 +371,7 @@ function itensMenu(){
 }
 function desenhaGaveta(){
   const nav = document.getElementById("gvNav");
-  const marcado = {viewHome:"home",viewScan:"scan",viewCesta:"cesta",viewComp:"comp",viewRank:"rank",viewRede:"rede",viewHist:"hist",viewAdmin:"painel"}[atual] || "";
+  const marcado = {viewHome:"home",viewScan:"scan",viewCesta:"cesta",viewComp:"comp",viewRank:"rank",viewRede:"rede",viewHist:"hist",viewAdmin:"painel",viewPromo:"promo"}[atual] || "";
   nav.innerHTML = `<div class="quem"><div class="avatar">${esc(iniciais(SESSION && SESSION.nome))}</div><div><b>${esc(primeiroNome(SESSION && SESSION.nome))}</b><span>${esc(nomePerfil(perfil()).toUpperCase())} · ${esc(((SESSION && SESSION.loja) || "").toUpperCase())}</span></div></div>` +
     itensMenu().map(([d, ic, t]) => d === "#" ? `<div class="grupo">${t}</div>` :
       d === "tema" ? `<button class="it" data-tema="1"><span class="js-tema-ic">${svg(document.body.classList.contains("escuro") ? "sol" : "lua")}</span><span id="gvTemaTxt">${document.body.classList.contains("escuro") ? "Tema claro" : "Tema escuro"}</span></button>` :
@@ -670,7 +671,7 @@ const SECOES = [
   ["importar", "baixar", "Importar relatórios", "Escolha o relatório de vendas (.html) ou a alteração de preços do Linx (.pdf). O app confere tudo e mostra um resumo antes de gravar."],
   ["metas", "meta", "Metas das lojas", "Defina a meta do mês de cada loja. Ao salvar, já aparece para os colaboradores."],
   ["precos", "doc", "Preços e produtos", "Importe a planilha do Linx, publique a base e confira os produtos."],
-  ["campanha", "promo", "Campanha", "Nome da campanha e período dos preços promocionais."],
+  ["campanha", "promo", "Campanha", "Tabloides de promoção do mês: importe os PDFs do Linx, ative, desative ou inclua produtos."],
   ["equipe", "pessoas", "Colaboradores", "Cadastro, perfis, lojas e vínculo com o nome do Linx."],
   ["sistema", "engr", "Sistema", "Opções avançadas."]
 ];
@@ -683,10 +684,15 @@ function montaPainel(){
   const corpo = document.createElement("div"); corpo.className = "adm-corpo";
   corpo.innerHTML = `<div class="adm-cab"><h2 id="admTit"></h2><p id="admSub"></p></div>
     <div class="panel largo" data-sec="importar" id="imPainel"><h3>Importar relatório</h3>
-      <label class="im-drop" id="imDrop"><b>Escolher arquivo</b><span>Relatório de vendas (.html) ou alteração de preços (.pdf)</span>
+      <label class="im-drop" id="imDrop"><b>Escolher arquivo</b><span>Vendas (.html), alteração de preços (.pdf) ou tabloide de promoção (.pdf)</span>
       <input type="file" id="imArq" accept=".html,.htm,.pdf,text/html,application/pdf" hidden></label>
       <div id="imPrev"></div></div>
     <div class="panel largo" data-sec="importar"><h3>Últimas importações</h3><div id="imHist"><p>Carregando…</p></div></div>
+    <div class="panel largo" data-sec="campanha" id="tbPainel"><h3 id="tbTit">Tabloides do mês</h3>
+      <p>Cada PDF de promoção do Linx vira um tabloide. Desative para tirar as promoções dele do app. Na virada do mês, todos são desativados sozinhos.</p>
+      <label class="im-drop" id="tbDrop"><b>Importar tabloides (PDF do Linx)</b><span>Pode escolher vários PDFs de uma vez</span>
+      <input type="file" id="tbArq" accept=".pdf,application/pdf" multiple hidden></label>
+      <div id="tbPrev"></div><div id="tbLista"><p>Carregando…</p></div><div class="tb-add" id="tbAdd"></div></div>
     <div class="panel largo" data-sec="metas" id="mtPainel"><h3>Metas do mês</h3><div id="mtCorpo"><p>Carregando…</p></div></div>`;
   [...v.children].forEach(pn => {
     if (!pn.classList.contains("panel")){ pn.classList.add("largo", "adm-extra"); corpo.appendChild(pn); return; }
@@ -706,6 +712,11 @@ function montaPainel(){
   drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("sobre"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("sobre"));
   drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("sobre"); if (e.dataTransfer.files[0]) imLer(e.dataTransfer.files[0]); });
+  const tba = document.getElementById("tbArq"), tbd = document.getElementById("tbDrop");
+  tba.onchange = () => { if (tba.files.length) tbArquivos(tba.files, document.getElementById("tbPrev")); tba.value = ""; };
+  tbd.addEventListener("dragover", e => { e.preventDefault(); tbd.classList.add("sobre"); });
+  tbd.addEventListener("dragleave", () => tbd.classList.remove("sobre"));
+  tbd.addEventListener("drop", e => { e.preventDefault(); tbd.classList.remove("sobre"); if (e.dataTransfer.files.length) tbArquivos(e.dataTransfer.files, document.getElementById("tbPrev")); });
   nav.querySelector('[data-ir2="comp"]').onclick = () => { const b = document.getElementById("cpAbrirAdmin"); if (b) b.click(); else irPara("comp"); };
   nav.querySelector('[data-ir2="rede"]').onclick = () => irPara("rede");
   nav.querySelector('[data-ir2="home"]').onclick = () => irPara("home");
@@ -720,6 +731,7 @@ function mostraSecao(k){
   const nb = v.querySelector(`.adm-nav [data-s="${k}"]`); if (nb && nb.scrollIntoView && innerWidth < 900) nb.scrollIntoView({inline: "center", block: "nearest"});
   if (k === "metas") abreMetas();
   if (k === "importar") imHistorico();
+  if (k === "campanha") tbAdmin(null);
   window.scrollTo(0, 0);
 }
 if (typeof openAdmin === "function"){
@@ -798,7 +810,11 @@ async function imLer(file){
   const el = document.getElementById("imPrev"); IMP = null;
   el.innerHTML = `<div class="im-res"><p>Lendo ${esc(file.name)}…</p></div>`;
   try{
-    if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") IMP = await imParsePrecos(file);
+    if (/\.pdf$/i.test(file.name) || file.type === "application/pdf"){
+      const t = await tbLerPdf(file).catch(() => null);
+      if (t) return tbPreview([t], el);
+      IMP = await imParsePrecos(file);
+    }
     else if (/\.html?$/i.test(file.name) || /html/.test(file.type)) IMP = imParseVendas(await file.text(), file.name);
     else throw new Error("Formato não reconhecido. Envie o relatório de vendas (.html) ou a alteração de preços (.pdf).");
   }catch(e){ el.innerHTML = `<div class="im-res"><h4>Não deu para importar</h4><div class="im-aviso">${esc(e.message || e)}</div><p>Nada foi gravado.</p></div>`; return; }
@@ -837,7 +853,7 @@ async function imGrava(){
       const nv = (r.nao_vinculados || []);
       el.innerHTML = `<div class="im-res"><h4>✅ Vendas de ${mesNome(I.periodo)} importadas</h4><p>${r.lojas} lojas · ${r.vendedores} vendedores · ${brl(Number(r.total))}. Os colaboradores já veem os números novos.</p>
         ${nv.length ? `<details class="im-aviso"><summary>${nv.length} nome(s) do relatório sem colaborador vinculado — toque para ver</summary><p style="margin:6px 0 0;color:inherit">${nv.map(x => esc(x.nome) + " (" + esc(x.loja) + ")").join(", ")}.<br>Vincule em Colaboradores → Perfil e Linx.</p></details>` : ""}</div>`;
-      VENDAS = null; REDE = null; try{ carregaVendas(); }catch(e){}
+      VENDAS = null; REDE = null; AV.vendasAt = undefined; try{ carregaVendas(); }catch(e){}
     } else {
       const r = await rpc("admin_alterar_precos", {p_token: SESSION.token, p_itens: I.itens.map(i => ({k: i.k, d: i.d, p: i.p})), p_arquivo: I.arquivo});
       try{ const base = await rpc("get_base", {p_token: SESSION.token}); DB = fromJSON(base); DB.source = "nuvem"; await idbSet(LS_KEY, DB); renderAdmin(); renderMeta(); }catch(e){}
@@ -850,8 +866,8 @@ async function imHistorico(){
   const el = document.getElementById("imHist"); if (!el) return;
   try{
     const L = await rpc("admin_importacoes", {p_token: SESSION.token});
-    el.innerHTML = !L.length ? `<p>Nenhuma importação feita pelo app ainda.</p>` : L.map(x => `<div class="im-hist"><div><b>${x.tipo === "vendas" ? "Vendas · " + mesAno(x.periodo) : "Alteração de preços"}</b><small>${esc(x.arquivo || "")}</small></div>
-      <div style="text-align:right">${x.tipo === "vendas" ? brl(Number(x.resumo.total || 0)) + " · " + (x.resumo.vendedores || 0) + " vend." : (x.resumo.atualizados || 0) + " atualizados" + (x.resumo.novos ? " · " + x.resumo.novos + " novos" : "")}<small>${esc(quando(x.em))} · ${esc(x.por || "")}</small></div></div>`).join("");
+    el.innerHTML = !L.length ? `<p>Nenhuma importação feita pelo app ainda.</p>` : L.map(x => `<div class="im-hist"><div><b>${x.tipo === "vendas" ? "Vendas · " + mesAno(x.periodo) : x.tipo === "tabloide" ? "Tabloide · " + esc(x.resumo.tabloide || "") : "Alteração de preços"}</b><small>${esc(x.arquivo || "")}</small></div>
+      <div style="text-align:right">${x.tipo === "vendas" ? brl(Number(x.resumo.total || 0)) + " · " + (x.resumo.vendedores || 0) + " vend." : x.tipo === "tabloide" ? (x.resumo.produtos || 0) + " produtos" : (x.resumo.atualizados || 0) + " atualizados" + (x.resumo.novos ? " · " + x.resumo.novos + " novos" : "")}<small>${esc(quando(x.em))} · ${esc(x.por || "")}</small></div></div>`).join("");
   }catch(e){ el.innerHTML = `<p>${esc(msgErro(e))}</p>`; }
 }
 
@@ -1046,10 +1062,410 @@ async function editaPerfil(id){
   };
 }
 
+/* ---------- v6: cabeçalho fixo · tabloides de promoção · promoções ativas · aviso de atualização ---------- */
+document.head.insertAdjacentHTML("beforeend", `<style id="promoCss">
+  header{position:-webkit-sticky;position:sticky;top:0;z-index:30}
+  .adm-nav{top:var(--hdr-h,0px);z-index:8}
+  @media (min-width:900px){ .adm-nav{top:calc(var(--hdr-h,0px) + 16px);max-height:calc(100vh - var(--hdr-h,0px) - 32px);overflow-y:auto!important;overscroll-behavior:contain;scrollbar-width:thin} }
+  #gaveta{top:var(--hdr-h,0px)} #gaveta nav{overscroll-behavior:contain}
+  body:not(.na-home) #gaveta nav{padding-top:18px;border-radius:0 26px 26px 0}
+  #viewPromo{max-width:560px;margin:0 auto;padding:0 16px calc(28px + var(--safe-bot));width:100%;box-sizing:border-box;min-width:0}
+  .pr-busca{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:18px;padding:0 16px;margin:0 0 12px;transition:background .45s}
+  .pr-busca svg{width:20px;height:20px;color:var(--muted);flex:none}
+  .pr-busca input{flex:1;min-width:0;border:0;background:none;padding:14px 0;font-family:inherit;font-size:15px;color:var(--ink);outline:none}
+  .pr-g{background:var(--card);border-radius:24px;margin-bottom:10px;overflow:hidden;transition:background .45s}
+  .pr-g .loja-h{background:none;border-radius:0;padding:16px 18px;color:var(--ink);letter-spacing:.02em}
+  .pr-g .loja-h .ic{width:36px;height:36px;border-radius:18px;background:#FDECEC;color:var(--red);display:grid;place-items:center;flex:none}
+  .pr-g .loja-h .ic svg{width:18px;height:18px}
+  body.escuro .pr-g .loja-h .ic{background:#3A1012;color:#FF6B70}
+  .pr-g .loja-h .qt{display:block;margin-top:2px}
+  .pr-g .loja-b>div{gap:0}
+  .pr-g.open .loja-b>div{padding-top:0}
+  .pr-it{display:block;width:100%;border:0;border-top:1px solid var(--bg);background:none;color:var(--ink);font-family:inherit;text-align:left;padding:11px 18px;cursor:pointer}
+  .pr-it:active{background:var(--bg)}
+  .pr-it .l1{display:flex;gap:8px;align-items:baseline;min-width:0;font-size:14px;white-space:nowrap}
+  .pr-it .cod{flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .pr-it .ds{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+  .pr-it .l2{display:flex;gap:10px;align-items:center;margin-top:4px;font-size:13px;font-variant-numeric:tabular-nums}
+  .pr-it .l2 s{color:var(--muted)} .pr-it .l2 b{color:var(--red);font-size:15px;font-weight:800}
+  body.escuro .pr-it .l2 b{color:#FF6B70}
+  .pr-it .l2 em{font-style:normal;font-size:11px;font-weight:800;background:var(--yellow);color:#1B1B1F;border-radius:8px;padding:2px 7px}
+  .pr-vazio{background:var(--card);border-radius:24px;padding:28px 20px;text-align:center;color:var(--muted);font-size:14px;line-height:1.5}
+  .btn-promos{display:flex;align-items:center;justify-content:center;gap:8px}
+  .btn-promos svg{width:20px;height:20px}
+  .btn-promos .n{background:var(--red);color:#fff;border-radius:10px;font-size:12px;padding:1px 8px}
+  /* admin: tabloides */
+  .tb-card{border:1px solid #EEE9E1;border-radius:18px;padding:12px 14px;margin-top:10px;background:var(--card);transition:opacity .3s}
+  body.escuro .tb-card{border-color:#2E2E33}
+  .tb-card.off{opacity:.55}
+  .tb-top{display:flex;align-items:center;gap:12px}
+  .tb-top .nm{flex:1;min-width:0} .tb-top b{display:block;font-size:15px} .tb-top small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+  .tb-sw{position:relative;width:50px;height:30px;flex:none;cursor:pointer}
+  .tb-sw input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+  .tb-sw i{position:absolute;inset:0;border-radius:15px;background:#D5D1CA;transition:background .3s}
+  .tb-sw i:after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:12px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+  .tb-sw input:checked+i{background:#118A3E} .tb-sw input:checked+i:after{transform:translateX(20px)}
+  .tb-sw input:disabled+i{opacity:.5}
+  .tb-card details{margin-top:8px} .tb-card summary{font-size:13px;font-weight:700;color:var(--red);cursor:pointer}
+  .tb-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #EEE9E1;font-size:13px}
+  body.escuro .tb-row{border-color:#2E2E33}
+  .tb-row .t{flex:1;min-width:0} .tb-row .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tb-row .t small{color:var(--muted)} .tb-row .v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .tb-row .v s{color:var(--muted);font-size:12px;display:block} .tb-row .v b{color:var(--red)}
+  .tb-x{width:30px;height:30px;border-radius:15px;border:0;background:var(--bg);color:var(--muted);font-size:16px;flex:none;cursor:pointer}
+  .tb-del{border:0;background:none;color:#B42318;font-family:inherit;font-weight:700;font-size:13px;padding:8px 0 0;cursor:pointer}
+  .tb-pv{border-top:1px solid #E3DED6;padding:10px 0}
+  .tb-pv:first-of-type{border-top:0}
+  .tb-pv .cab{display:flex;align-items:center;gap:10px}
+  .tb-pv input.tb-nome{flex:1;min-width:0;font-family:inherit;font-weight:800;font-size:15px;border:1.5px solid #E3DED6;border-radius:12px;padding:9px 12px;background:var(--card);color:var(--ink);text-transform:uppercase}
+  .tb-pv .qt{font-size:13px;color:var(--muted);white-space:nowrap}
+  .tb-add{margin-top:16px;border-top:1px solid #EEE9E1;padding-top:14px}
+  body.escuro .tb-add{border-color:#2E2E33}
+  .tb-add h4{margin:0 0 8px;font-size:15px}
+  .tb-add .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .tb-add label{display:block;font-size:12px;font-weight:700;color:var(--muted)}
+  .tb-add input,.tb-add select{width:100%;box-sizing:border-box;margin:4px 0 10px;font-family:inherit;font-size:15px;border:1.5px solid #E3DED6;border-radius:12px;padding:11px 12px;background:var(--card);color:var(--ink)}
+  body.escuro .tb-add input,body.escuro .tb-add select,body.escuro .tb-pv input.tb-nome{border-color:#3A3A40;background:#1F1F23}
+  .tb-meses{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 6px}
+  .tb-meses button{border:1.5px solid #E3DED6;background:none;border-radius:12px;padding:6px 12px;font-family:inherit;font-size:12px;font-weight:700;color:var(--muted);cursor:pointer}
+  .tb-meses button.on{border-color:var(--ink);color:var(--ink)}
+  /* aviso de atualização */
+  #avAtz{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .35s ease}
+  #avAtz.on{opacity:1;pointer-events:auto}
+  #avAtz .bx{width:100%;max-width:360px;background:var(--card);color:var(--ink);border-radius:30px;padding:26px 22px 18px;text-align:center;transform:translateY(24px) scale(.96);transition:transform .45s cubic-bezier(.2,.8,.2,1);box-shadow:0 20px 50px rgba(0,0,0,.25)}
+  #avAtz.on .bx{transform:none}
+  #avAtz .ic{width:56px;height:56px;border-radius:28px;background:#FDECEC;color:var(--red);display:grid;place-items:center;margin:0 auto 12px}
+  body.escuro #avAtz .ic{background:#3A1012;color:#FF6B70}
+  #avAtz .ic svg{width:28px;height:28px}
+  #avAtz h3{margin:0;font-size:20px} #avAtz ul{list-style:none;margin:10px 0 18px;padding:0;font-size:14px;color:var(--muted);line-height:1.6}
+  #avAtz .bt{display:flex;gap:10px}
+  #avAtz .bt button{flex:1;border:0;border-radius:18px;padding:14px;font-family:inherit;font-size:15px;font-weight:700;cursor:pointer}
+  #avAtz .dp{background:var(--bg);color:var(--ink)} #avAtz .ok{background:var(--red);color:#fff}
+</style>`);
+ICO.busca = '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>';
+ICO.atz = '<path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/>';
+ICO.chev = '<path d="M6 9l6 6 6-6"/>';
+
+/* altura do cabeçalho vermelho -> o menu do painel e a gaveta ficam logo abaixo dele */
+(function(){
+  const h = document.querySelector("header"); if (!h) return;
+  const set = () => document.documentElement.style.setProperty("--hdr-h", (h.getBoundingClientRect().height || 0) + "px");
+  set(); if (window.ResizeObserver) new ResizeObserver(set).observe(h); window.addEventListener("resize", set);
+})();
+
+/* ---------- leitura do PDF de tabloide do Linx (cartões com descrição, De, Por e código de barras) ---------- */
+function tbParse(pages){
+  const MONEY = /(\d{1,3}(?:\.\d{3})*,\d{2})/, out = [], avisos = [];
+  for (const items of pages){
+    const its = items.filter(o => o.s && o.s.trim()).map(o => ({s: o.s.trim(), x: o.x, y: o.y, cx: o.x + (o.w || 0) / 2}));
+    const bars = its.filter(o => /^\d{8,14}$/.test(o.s));
+    for (const b of bars){
+      const acima = bars.filter(o => o !== b && Math.abs(o.cx - b.cx) < 70 && o.y > b.y + 5).map(o => o.y);
+      const teto = Math.min(b.y + 110, acima.length ? Math.min(...acima) - 1 : 1e9);
+      const cand = its.filter(o => o !== b && o.y > b.y + 1 && o.y < teto && Math.abs(o.cx - b.cx) < 85);
+      const din = cand.filter(o => MONEY.test(o.s) && !/^\d{8,14}$/.test(o.s)).sort((a, c) => a.y - c.y);
+      if (!din.length){ avisos.push("Sem preço para o código " + b.s); continue; }
+      const num = o => Number(o.s.match(MONEY)[1].replace(/\./g, "").replace(",", "."));
+      let por = num(din[0]), de = din[1] ? num(din[1]) : null;
+      if (de != null && de < por){ const t = de; de = por; por = t; }
+      const topo = din[din.length - 1].y;
+      const d = cand.filter(o => !din.includes(o) && o.y > topo + 2 && !/^(de|por|r\$)$/i.test(o.s))
+        .sort((a, c) => c.y - a.y || a.x - c.x).map(o => o.s).join(" ").replace(/\s+/g, " ").trim();
+      out.push({c: b.s, k: b.s.replace(/^0+/, ""), d, de, por});
+    }
+  }
+  return {itens: out, avisos};
+}
+async function tbPaginas(file){
+  if (!window.pdfjsLib) await loadScript(PDFJS_URL);
+  pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+  const pdf = await pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise, pages = [];
+  for (let p = 1; p <= pdf.numPages; p++){
+    const tc = await (await pdf.getPage(p)).getTextContent();
+    pages.push(tc.items.map(it => ({s: it.str, x: it.transform[4], y: it.transform[5], w: it.width})));
+  }
+  return pages;
+}
+function tbNomeArquivo(n){
+  let s = String(n || "").replace(/\.pdf$/i, "").replace(/_/g, " ").replace(/\s+/g, " ").trim();
+  const p = s.split(/\s+-\s+/);
+  if (p.length > 1) s = p[p.length - 1];
+  else s = s.replace(/^promo\S*\s*/i, "").replace(new RegExp("^(" + MESES.join("|") + ")\\s*", "i"), "");
+  return (s || "PROMOÇÃO").toUpperCase().trim();
+}
+function tbPeriodoArquivo(n){
+  const t = String(n || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const i = MESES.findIndex(m => t.includes(m.normalize("NFD").replace(/[̀-ͯ]/g, "")));
+  if (i < 0) return perAtual();
+  const hoje = new Date(); let a = hoje.getFullYear();
+  if (i - hoje.getMonth() > 6) a--; else if (hoje.getMonth() - i > 6) a++;
+  return a + "-" + String(i + 1).padStart(2, "0");
+}
+/* devolve null quando o PDF não é um tabloide (ex.: alteração de preços) */
+async function tbLerPdf(file){
+  const pages = await tbPaginas(file);
+  const nPor = pages.flat().filter(o => /^\s*Por(\s*R\$.*)?\s*$/i.test(o.s || "")).length;
+  const r = tbParse(pages);
+  if (!r.itens.length || nPor < Math.max(1, r.itens.length * 0.5)) return null;
+  return {arquivo: file.name, nome: tbNomeArquivo(file.name), periodo: tbPeriodoArquivo(file.name), itens: r.itens, avisos: r.avisos};
+}
+
+/* ---------- prévia e gravação dos tabloides ---------- */
+let TBP = null;
+function tbPreview(lista, el){
+  TBP = {lista, el};
+  const tot = lista.reduce((a, t) => a + t.itens.length, 0), per = lista[0].periodo;
+  const outroMes = lista.some(t => t.periodo !== perAtual());
+  el.innerHTML = `<div class="im-res"><h4>${lista.length > 1 ? lista.length + " tabloides" : "Tabloide de promoção"} · ${tot} produto(s)</h4>
+    <p>${esc(mesAno(per))} · confira o nome de cada tabloide. Se já existir um com o mesmo nome no mês, ele é substituído.</p>
+    ${outroMes ? `<div class="im-aviso">⚠️ O nome do arquivo indica ${esc(mesAno(per))}. Só as promoções do mês atual aparecem para os colaboradores.</div>` : ""}
+    ${lista.map((t, n) => {
+      const ruins = t.itens.filter(i => i.de != null && i.por >= i.de);
+      const novos = t.itens.filter(i => !findCode(i.c));
+      return `<div class="tb-pv"><div class="cab"><input class="tb-nome" data-n="${n}" value="${esc(t.nome)}" maxlength="40" aria-label="Nome do tabloide"><span class="qt">${t.itens.length} produto(s)</span></div>
+        ${t.avisos.length ? `<div class="im-aviso">⚠️ ${esc(t.avisos.join(" · "))}</div>` : ""}
+        ${ruins.length ? `<div class="im-aviso">⚠️ ${ruins.length} produto(s) com “Por” igual ou maior que o “De”.</div>` : ""}
+        ${novos.length ? `<p style="margin:6px 0 0">${novos.length} produto(s) ainda não estão na base e serão cadastrados.</p>` : ""}
+        <details><summary style="font-size:13px;font-weight:700;color:var(--red);cursor:pointer;margin-top:6px">Ver produtos</summary>
+        <div class="im-scroll"><table class="im-tab"><tr><th>Produto</th><th style="text-align:right">De</th><th style="text-align:right">Por</th></tr>
+        ${t.itens.map(i => { const b = findCode(i.c); return `<tr><td>${esc((b && b.d) || i.d)}<br><small style="color:var(--muted)">${esc(i.c)}${b ? "" : " · novo na base"}</small></td><td class="n">${i.de != null ? brl(i.de) : "—"}</td><td class="n dn">${brl(i.por)}</td></tr>`; }).join("")}
+        </table></div></details></div>`;
+    }).join("")}
+    <div class="im-acoes"><button class="im-ok" id="tbOk">Importar ${lista.length > 1 ? lista.length + " tabloides" : "tabloide"}</button><button class="im-canc" id="tbCanc">Cancelar</button></div></div>`;
+  el.querySelector("#tbCanc").onclick = () => { TBP = null; el.innerHTML = ""; };
+  el.querySelector("#tbOk").onclick = tbGrava;
+}
+async function tbArquivos(files, el){
+  const pdfs = [...files].filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+  if (!pdfs.length){ el.innerHTML = `<div class="im-res"><div class="im-aviso">Escolha o PDF do tabloide gerado no Linx.</div></div>`; return; }
+  el.innerHTML = `<div class="im-res"><p>Lendo ${pdfs.length} arquivo(s)…</p></div>`;
+  const lista = [], erros = [];
+  for (const f of pdfs){
+    try{ const t = await tbLerPdf(f); if (t) lista.push(t); else erros.push(f.name + ": não parece um tabloide (De/Por)"); }
+    catch(e){ erros.push(f.name + ": " + (e.message || e)); }
+  }
+  if (!lista.length){ el.innerHTML = `<div class="im-res"><h4>Não deu para importar</h4>${erros.map(x => `<div class="im-aviso">${esc(x)}</div>`).join("")}<p>Nada foi gravado.</p></div>`; return; }
+  tbPreview(lista, el);
+  if (erros.length) el.querySelector(".im-res").insertAdjacentHTML("afterbegin", erros.map(x => `<div class="im-aviso">⚠️ ${esc(x)}</div>`).join(""));
+}
+async function tbRecarregaBase(){
+  try{ const base = await rpc("get_base", {p_token: SESSION.token}); DB = fromJSON(base); DB.source = "nuvem"; await idbSet(LS_KEY, DB); renderAdmin(); renderMeta(); }catch(e){}
+}
+async function tbGrava(){
+  const T = TBP; if (!T) return;
+  const b = T.el.querySelector("#tbOk"); b.disabled = true; b.textContent = "Gravando…";
+  T.el.querySelectorAll(".tb-nome").forEach(i => { T.lista[+i.dataset.n].nome = i.value.trim().toUpperCase(); });
+  const feitos = [];
+  try{
+    for (const t of T.lista){
+      if (!t.nome) throw new Error("Dê um nome para cada tabloide.");
+      const r = await rpc("admin_importar_tabloide", {p_token: SESSION.token, p_nome: t.nome, p_periodo: t.periodo,
+        p_itens: t.itens.map(i => ({k: i.k, c: i.c, d: i.d, de: i.de, por: i.por})), p_arquivo: t.arquivo});
+      feitos.push(`${esc(t.nome)} (${r.produtos})`);
+    }
+  }catch(e){
+    b.disabled = false; b.textContent = "Tentar de novo";
+    T.el.querySelector(".im-res").insertAdjacentHTML("beforeend", `<div class="im-aviso">⚠️ ${esc(msgErro(e))}${feitos.length ? " — já gravados: " + feitos.join(", ") : " — nada foi gravado."}</div>`);
+    return;
+  }
+  await tbRecarregaBase();
+  T.el.innerHTML = `<div class="im-res"><h4>✅ ${feitos.length > 1 ? "Tabloides importados" : "Tabloide importado"}</h4><p>${feitos.join(" · ")}. As promoções já aparecem para os colaboradores em <b>Promoções ativas</b>. Ative ou desative cada tabloide em Campanha.</p></div>`;
+  TBP = null; PR = null; try{ imHistorico(); }catch(e){} try{ tbAdmin(); }catch(e){}
+}
+
+/* ---------- painel: Campanha → tabloides do mês ---------- */
+let TBA = null, tbPer = null;
+async function tbAdmin(per){
+  const el = document.getElementById("tbLista"); if (!el) return;
+  if (per !== undefined) tbPer = per;
+  try{ TBA = await rpc("admin_tabloides", {p_token: SESSION.token, p_periodo: tbPer || ""}); }
+  catch(e){ el.innerHTML = `<p>${esc(msgErro(e))}</p>`; return; }
+  const atual = TBA.periodo === TBA.atual, L = TBA.tabloides;
+  document.getElementById("tbTit").textContent = "Tabloides de " + mesAno(TBA.periodo).toLowerCase();
+  const meses = [...new Set([TBA.atual, ...(TBA.meses || [])])].sort().reverse().slice(0, 6);
+  el.innerHTML = (meses.length > 1 ? `<div class="tb-meses">${meses.map(m => `<button data-m="${m}" class="${m === TBA.periodo ? "on" : ""}">${esc(mesAno(m))}${m === TBA.atual ? " · atual" : ""}</button>`).join("")}</div>` : "") +
+    (!atual ? `<div class="im-aviso">Mês encerrado: estes tabloides ficaram desativados na virada do mês e servem só para consulta.</div>` : "") +
+    (!L.length ? `<p style="margin-top:10px">Nenhum tabloide ${atual ? "importado neste mês ainda. Use o botão acima para importar os PDFs do Linx." : "neste mês."}</p>` :
+    L.map(t => `<div class="tb-card ${t.ativo && atual ? "" : "off"}" data-id="${t.id}">
+      <div class="tb-top"><div class="nm"><b>${esc(t.nome)}</b><small>${t.itens.length} produto(s) · ${atual ? (t.ativo ? "ativo" : "desativado") : "encerrado"} · ${esc(quando(t.criado_em))}</small></div>
+      <label class="tb-sw" title="${t.ativo ? "Desativar" : "Ativar"}"><input type="checkbox" data-sw="${t.id}" ${t.ativo && atual ? "checked" : ""} ${atual ? "" : "disabled"}><i></i></label></div>
+      <details><summary>Ver produtos</summary>
+      ${t.itens.map(i => `<div class="tb-row"><div class="t"><div>${esc(i.d || "(sem descrição)")}</div><small>${esc(i.c)}${i.manual ? " · incluído à mão" : ""}</small></div>
+        <div class="v">${i.de != null ? `<s>${brl(i.de)}</s>` : ""}<b>${brl(i.por)}</b></div>${atual ? `<button class="tb-x" data-rm="${i.id}" aria-label="Remover">×</button>` : ""}</div>`).join("")}
+      </details>${atual ? `<button class="tb-del" data-del="${t.id}">Excluir tabloide</button>` : ""}</div>`).join(""));
+  el.querySelectorAll("[data-m]").forEach(b => b.onclick = () => tbAdmin(b.dataset.m));
+  el.querySelectorAll("[data-sw]").forEach(sw => sw.onchange = async () => {
+    const card = sw.closest(".tb-card"); card.classList.toggle("off", !sw.checked); sw.disabled = true;
+    try{ await rpc("admin_tabloide_ativo", {p_token: SESSION.token, p_id: +sw.dataset.sw, p_ativo: sw.checked}); toast(sw.checked ? "Tabloide ativado." : "Tabloide desativado. As promoções dele saíram do app."); PR = null; await tbRecarregaBase(); }
+    catch(e){ toast(msgErro(e)); }
+    tbAdmin();
+  });
+  el.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => confirmBox("Tirar este produto do tabloide?", async () => {
+    try{ await rpc("admin_tabloide_remover_item", {p_token: SESSION.token, p_item: +b.dataset.rm}); PR = null; await tbRecarregaBase(); tbAdmin(); toast("Produto removido do tabloide."); }catch(e){ toast(msgErro(e)); }
+  }, {yes: "Remover"}));
+  el.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
+    const t = L.find(x => x.id === +b.dataset.del);
+    confirmBox(`Excluir o tabloide <b>${esc(t.nome)}</b> e os ${t.itens.length} produto(s) dele? As promoções saem do app.`, async () => {
+      try{ await rpc("admin_tabloide_excluir", {p_token: SESSION.token, p_id: t.id}); PR = null; await tbRecarregaBase(); tbAdmin(); toast("Tabloide excluído."); }catch(e){ toast(msgErro(e)); }
+    }, {yes: "Excluir", title: "Excluir tabloide"});
+  });
+  tbFormAdd();
+}
+function tbFormAdd(){
+  const box = document.getElementById("tbAdd"); if (!box || !TBA) return;
+  const ativos = TBA.periodo === TBA.atual ? TBA.tabloides.filter(t => t.ativo) : [];
+  if (!ativos.length){ box.innerHTML = `<h4>Adicionar produto</h4><p>${TBA.periodo === TBA.atual ? "Ative ou importe um tabloide para poder incluir produtos." : "Volte para o mês atual para incluir produtos."}</p>`; return; }
+  const sel = box.querySelector("#tbSel"), ant = sel ? sel.value : "";
+  box.innerHTML = `<h4>Adicionar produto</h4>
+    <label>Código de barras<input id="tbCod" inputmode="numeric" autocomplete="off" placeholder="Ex.: 7891000062661"></label>
+    <label>Descrição<input id="tbDesc" autocomplete="off" placeholder="Preenche sozinho se o produto estiver na base"></label>
+    <div class="g2"><label>De (R$)<input id="tbDe" inputmode="numeric" autocomplete="off" placeholder="0,00"></label><label>Por (R$)<input id="tbPor" inputmode="numeric" autocomplete="off" placeholder="0,00"></label></div>
+    <label>Incluir no tabloide<select id="tbSel">${ativos.map(t => `<option value="${t.id}" ${String(t.id) === ant ? "selected" : ""}>${esc(t.nome)}</option>`).join("")}</select></label>
+    <div id="tbAddMsg"></div>
+    <button class="bigbtn btn-red" id="tbAddBtn" style="font-size:15px;padding:13px">Adicionar ao tabloide</button>`;
+  const $i = id => document.getElementById(id);
+  ["tbDe", "tbPor"].forEach(id => $i(id).addEventListener("input", () => { const x = $i(id); x.value = fmtCent(x.value).slice(0, 12); const n = x.value.length; try{ x.setSelectionRange(n, n); }catch(e){} }));
+  $i("tbCod").addEventListener("input", () => {
+    const it = findCode($i("tbCod").value);
+    if (it){ $i("tbDesc").value = it.d || ""; if (it.p != null) $i("tbDe").value = fmtCent(centavos(it.p)); }
+  });
+  $i("tbAddBtn").onclick = async () => {
+    const msg = $i("tbAddMsg"), cod = normCode($i("tbCod").value);
+    const de = numBR($i("tbDe").value), por = numBR($i("tbPor").value);
+    if (!cod || cod.length < 4){ msg.innerHTML = `<div class="msg err">Digite o código de barras.</div>`; return; }
+    if (!por){ msg.innerHTML = `<div class="msg err">Digite o preço “Por”.</div>`; return; }
+    if (de && por >= de){ msg.innerHTML = `<div class="msg err">O “Por” precisa ser menor que o “De”.</div>`; return; }
+    $i("tbAddBtn").disabled = true;
+    try{
+      await rpc("admin_tabloide_item", {p_token: SESSION.token, p_tabloide: +$i("tbSel").value, p_item: {k: cod, c: $i("tbCod").value.replace(/\D/g, ""), d: $i("tbDesc").value, de, por}});
+      toast("Produto incluído no tabloide."); PR = null; await tbRecarregaBase(); await tbAdmin();
+    }catch(e){ msg.innerHTML = `<div class="msg err">${esc(msgErro(e))}</div>`; $i("tbAddBtn").disabled = false; }
+  };
+}
+
+/* ---------- colaboradores: Promoções ativas ---------- */
+let PR = null, PR_T = 0;
+NOVAS.push("viewPromo");
+document.querySelector(".app").insertAdjacentHTML("beforeend", `<main id="viewPromo" class="hidden">
+  <div class="h-top"><button class="rbtn js-menu" aria-label="Abrir menu">${svg("menu")}</button><button class="rbtn js-tema" aria-label="Tema"></button></div>
+  <div class="r-tit"><small id="prMes"></small><h1>Promoções ativas</h1><p id="prSub">Carregando…</p></div>
+  <label class="pr-busca">${svg("busca")}<input id="prBusca" type="search" placeholder="Buscar por nome ou código" autocomplete="off"></label>
+  <div id="prLista"></div>
+</main>`);
+async function abrePromo(){
+  show("viewPromo");
+  document.getElementById("prMes").textContent = mesAno(perAtual()).toUpperCase();
+  document.getElementById("prBusca").value = "";
+  if (!PR || Date.now() - PR_T > 60000){
+    if (!PR) document.getElementById("prLista").innerHTML = "";
+    try{ PR = await rpc("promocoes_ativas", {p_token: SESSION.token}); PR_T = Date.now(); }
+    catch(e){ document.getElementById("prSub").textContent = msgErro(e); return; }
+  }
+  desenhaPromo();
+}
+function desenhaPromo(abertos){
+  const el = document.getElementById("prLista"), q = strip(document.getElementById("prBusca").value), qd = q.replace(/\D/g, "");
+  const T = (PR && PR.tabloides) || [];
+  const tot = T.reduce((a, t) => a + t.itens.length, 0);
+  const fim = new Date(+perAtual().slice(0, 4), +perAtual().slice(5, 7), 0).toLocaleDateString("pt-BR", {day: "2-digit", month: "2-digit"});
+  document.getElementById("prSub").textContent = T.length ? `${tot} produto(s) em ${T.length} tabloide(s) · válidas até ${fim}` : "Nenhuma promoção ativa neste mês.";
+  if (!T.length){ el.innerHTML = `<div class="pr-vazio">${svg("promo")}<br>Quando o gerente ativar os tabloides do mês, os produtos aparecem aqui.</div>`; return; }
+  const filtra = i => !q || strip(i.d).includes(q) || (qd && String(i.c).includes(qd));
+  let algum = false;
+  el.innerHTML = T.map((t, n) => {
+    const its = t.itens.filter(filtra); if (!its.length) return ""; algum = true;
+    const aberto = q ? true : (abertos ? abertos.has(String(t.id)) : false);
+    return `<div class="loja-g pr-g ${aberto ? "open" : ""}" data-t="${t.id}"><button class="loja-h" aria-expanded="${aberto}"><span class="ic">${svg("promo")}</span><span class="nm">${esc(t.nome)}<span class="qt">${its.length}${q ? " de " + t.itens.length : ""} produto(s)</span></span>${svg("chev", "chev")}</button>
+      <div class="loja-b"><div>${its.map(i => {
+        const pc = i.de ? Math.round((1 - i.por / i.de) * 100) : 0;
+        return `<button class="pr-it" data-c="${esc(i.c)}"><div class="l1"><span class="cod">${esc(i.c)}</span><span class="ds">${esc(i.d)}</span></div>
+          <div class="l2">${i.de ? `<s>De ${brl(i.de)}</s>` : ""}<b>Por ${brl(i.por)}</b>${pc > 0 ? `<em>-${pc}%</em>` : ""}</div></button>`; }).join("")}</div></div></div>`;
+  }).join("");
+  if (!algum) el.innerHTML = `<div class="pr-vazio">Nenhum produto em promoção com “${esc(document.getElementById("prBusca").value)}”.</div>`;
+  el.querySelectorAll(".loja-h").forEach(h => h.onclick = () => { const g = h.parentElement; g.classList.toggle("open"); h.setAttribute("aria-expanded", g.classList.contains("open")); });
+  el.querySelectorAll(".pr-it").forEach(b => b.onclick = () => { try{ showResult(b.dataset.c); }catch(e){} });
+}
+document.getElementById("prBusca").addEventListener("input", () => {
+  const abertos = new Set([...document.querySelectorAll("#prLista .pr-g.open")].map(g => g.dataset.t));
+  desenhaPromo(abertos);
+});
+/* botão na tela de consulta */
+(function(){
+  const ref = document.getElementById("manualForm"); if (!ref) return;
+  ref.insertAdjacentHTML("afterend", `<div class="row"><button class="bigbtn btn-ghost btn-promos" id="btnPromos" style="font-size:14px;font-weight:700">${svg("promo")}Promoções ativas</button></div>`);
+  document.getElementById("btnPromos").onclick = () => irPara("promo");
+})();
+
+/* ---------- importar planilha (Preços e produtos): opção de tabloide em PDF ---------- */
+(function(){
+  const r = document.querySelector('input[name="impMode"][value="promo"]'); if (!r) return;
+  r.closest("label").insertAdjacentHTML("afterend", `<label style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="impMode" value="tabloide"> <span><b>Tabloide de promoção</b> (PDF do Linx com De/Por). Vira um tabloide na Campanha, com o nome do arquivo. Pode escolher vários PDFs.</span></label>`);
+  const fi = document.getElementById("fileInput"); if (fi) fi.multiple = true;
+  if (typeof importFile === "function"){
+    const impAnt = importFile;
+    window.importFile = importFile = async function(file, todos){
+      const modo = (document.querySelector('input[name="impMode"]:checked') || {}).value;
+      const el = document.getElementById("importMsg");
+      if (modo === "tabloide") return tbArquivos(todos || [file], el);
+      if (/\.pdf$/i.test(file.name) || file.type === "application/pdf"){
+        try{ const t = await tbLerPdf(file); if (t) return tbPreview([t], el); }catch(e){}
+      }
+      return impAnt(file);
+    };
+    if (fi) fi.onchange = e => { const f = [...e.target.files]; if (f[0]) importFile(f[0], f); e.target.value = ""; };
+  }
+})();
+
+/* ---------- aviso de atualização (app novo, preços/promoções ou vendas) ---------- */
+const VER_APP = (() => { const s = [...document.scripts].find(x => /inicio\.js/.test(x.src || "")); const m = s && s.src.match(/[?&]v=(\d+)/); return m ? +m[1] : 0; })();
+const AV = {vendasAt: undefined, visto: "", rodando: false};
+document.body.insertAdjacentHTML("beforeend", `<div id="avAtz" aria-hidden="true"><div class="bx" role="dialog" aria-modal="true" aria-labelledby="avTit">
+  <div class="ic">${svg("atz")}</div><h3 id="avTit">Atualização disponível</h3><ul id="avLista"></ul>
+  <div class="bt"><button class="dp" id="avDepois">Depois</button><button class="ok" id="avOk">Atualizar</button></div></div></div>`);
+function avMostra(m){
+  const sig = m.join(","); if (AV.visto === sig) return;
+  const tx = {app: "Saiu uma versão nova do aplicativo.", precos: "Os preços e as promoções foram atualizados.", vendas: "O relatório de vendas foi atualizado."};
+  document.getElementById("avLista").innerHTML = m.map(k => `<li>${tx[k]}</li>`).join("");
+  const box = document.getElementById("avAtz"); box.classList.add("on"); box.setAttribute("aria-hidden", "false");
+  document.getElementById("avDepois").onclick = () => { AV.visto = sig; avFecha(); };
+  document.getElementById("avOk").onclick = async () => {
+    const b = document.getElementById("avOk"); b.disabled = true; b.textContent = "Atualizando…";
+    if (m.includes("app")){ location.replace(location.pathname + "?atz=" + Date.now() + location.hash); return; }
+    try{
+      if (m.includes("precos")){ const base = await rpc("get_base", {p_token: SESSION.token}); DB = fromJSON(base); DB.source = "nuvem"; await idbSet(LS_KEY, DB); renderMeta(); PR = null; }
+      AV.vendasAt = undefined; VENDAS = null; REDE = null;
+      if (atual === "viewHome") desenhaHome(); else if (atual === "viewPromo") abrePromo(); else if (atual === "viewAdmin"){ try{ renderAdmin(); }catch(e){} }
+      toast("App atualizado.");
+    }catch(e){ toast(msgErro(e)); }
+    b.disabled = false; b.textContent = "Atualizar"; AV.visto = ""; avFecha(); avChecar();
+  };
+}
+function avFecha(){ const box = document.getElementById("avAtz"); box.classList.remove("on"); box.setAttribute("aria-hidden", "true"); }
+async function avChecar(){
+  if (AV.rodando || document.hidden || !SESSION || !SESSION.token || !document.getElementById("viewLogin").classList.contains("hidden")) return;
+  AV.rodando = true; const m = [];
+  try{
+    const h = await fetch("index.html?av=" + Date.now(), {cache: "no-store"}).then(r => r.ok ? r.text() : "");
+    const v = h.match(/inicio\.js\?v=(\d+)/); if (v && VER_APP && +v[1] > VER_APP) m.push("app");
+  }catch(e){}
+  try{
+    const v = await rpc("get_versao", {p_token: SESSION.token});
+    if (DB.source !== "local-import" && v.updatedAt && DB.updatedAt && v.updatedAt !== DB.updatedAt) m.push("precos");
+    if (AV.vendasAt === undefined) AV.vendasAt = v.vendasAt || null;
+    else if (v.vendasAt && v.vendasAt !== AV.vendasAt) m.push("vendas");
+  }catch(e){}
+  AV.rodando = false;
+  if (m.length) avMostra(m);
+}
+setTimeout(avChecar, 15000);
+setInterval(avChecar, 120000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(avChecar, 800); });
+window.FMP_AV = {checar: avChecar, rebase: () => { AV.vendasAt = undefined; }};
+
 /* ---------- ao entrar ---------- */
 const loginAnt = doLogin;
 doLogin = async function(e){ atendimento = false; VENDAS = null; REDE = null; return loginAnt(e); };
 if (document.getElementById("loginForm")) document.getElementById("loginForm").onsubmit = doLogin;
 if (SESSION && SESSION.token && document.getElementById("viewLogin").classList.contains("hidden")) show("viewHome");
-window.FMP_INICIO = { abreRanking, abreRede, abreMeta, irPara, abreHist };
+window.FMP_INICIO = { abreRanking, abreRede, abreMeta, irPara, abreHist, abrePromo, tbAdmin };
 })();
