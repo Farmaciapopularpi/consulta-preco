@@ -30,6 +30,9 @@ const ICO = {
   rede:'<path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/>',
   meta:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   casa:'<path d="M3 11l9-7 9 7v9H3z"/>',
+  doc:'<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
+  promo:'<path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  pessoas:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/>',
   hist:'<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-6"/><path d="M16 8h4v4"/>',
   engr:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
   chave:'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>',
@@ -173,6 +176,64 @@ document.head.insertAdjacentHTML("beforeend", `<style id="inicioCss">
   .bmeta.ok{background:#E3F4E8;color:#118A3E} .bmeta.no{background:#FDE3E1;color:#B42318}
   body.escuro .bmeta.ok{background:#0F2E1A;color:#4ADE80} body.escuro .bmeta.no{background:#3A1012;color:#FF8A8E}
   .vazio{padding:26px 18px;text-align:center;color:var(--muted);font-size:14px;line-height:1.5}
+  /* ---- v4: painel do administrador (PC x celular) + metas ---- */
+  .adm-nav{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;position:sticky;top:0;z-index:5;background:var(--bg);margin:-16px -16px 12px;padding:10px 16px}
+  .adm-nav::-webkit-scrollbar{display:none}
+  .adm-nav button{flex:none;display:inline-flex;align-items:center;gap:6px;border:0;border-radius:14px;padding:8px 12px;background:var(--card);color:var(--ink);font-family:inherit;font-size:13px;font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+  .adm-nav button svg{width:16px;height:16px}
+  .adm-nav button.on{background:var(--ink);color:var(--card)}
+  .adm-nav .sep,.adm-nav .tit{display:none}
+  #viewAdmin [data-sec].fora{display:none}
+  .adm-cab{display:none}
+  body.escuro #viewAdmin .panel{background:var(--card);border-color:#2E2E33;color:var(--ink)}
+  @media (min-width:900px){
+    body.adm .app{max-width:1280px}
+    body.adm #viewAdmin{display:grid;grid-template-columns:232px minmax(0,1fr);gap:24px;align-items:start;padding:24px 28px 40px}
+    body.adm #viewAdmin.hidden{display:none}
+    .adm-nav{flex-direction:column;position:sticky;top:16px;margin:0;padding:14px;border-radius:22px;background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.06);gap:2px;overflow:visible}
+    .adm-nav .tit{display:block;font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--muted);padding:4px 10px 10px}
+    .adm-nav .sep{display:block;height:1px;background:var(--bg);margin:8px 6px}
+    .adm-nav button{background:none;box-shadow:none;padding:11px 12px;border-radius:12px;font-size:14px;width:100%;justify-content:flex-start}
+    .adm-nav button:hover{background:var(--bg)}
+    .adm-nav button.on{background:var(--red);color:#fff}
+    .adm-corpo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
+    .adm-corpo > .panel{margin:0}
+    .adm-corpo > .panel.largo{grid-column:1 / -1}
+    .adm-cab{display:block;grid-column:1 / -1}
+    .adm-cab h2{margin:0;font-size:26px;font-weight:800} .adm-cab p{margin:4px 0 0;color:var(--muted);font-size:14px}
+    .mt-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+    .adm-corpo > .adm-extra{display:none}
+  }
+  .mt-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:6px 0 14px}
+  .mt-meses{display:flex;gap:6px;flex-wrap:wrap}
+  .mt-meses button{border:1.5px solid #E3DED6;background:none;border-radius:12px;padding:7px 12px;font-family:inherit;font-size:13px;font-weight:700;color:var(--muted)}
+  .mt-meses button.on{border-color:var(--ink);color:var(--ink)}
+  .mt-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  @media (max-width:340px){.mt-grid{grid-template-columns:minmax(0,1fr)}}
+  #mtPainel,#mtCorpo{min-width:0;max-width:100%}
+  .mt-card{border:1px solid #EEE9E1;border-radius:16px;padding:10px;background:var(--bg);min-width:0}
+  @media (min-width:900px){.mt-card{padding:14px}.mt-campo input{font-size:20px!important}.mt-ref{font-size:12px!important}}
+  body.escuro .mt-card{border-color:#2E2E33}
+  .mt-card b{font-size:15px}
+  .mt-campo{display:flex;align-items:center;gap:4px;margin-top:6px;background:var(--card);border:1.5px solid #E3DED6;border-radius:12px;padding:0 12px;transition:border-color .15s}
+  .mt-campo:focus-within{border-color:var(--red)}
+  .mt-campo span{font-weight:800;color:var(--muted);font-size:13px}
+  .mt-campo{padding:0 10px!important}
+  .mt-campo input{flex:1;min-width:0;width:100%;border:0;outline:0;background:none;font-family:inherit;font-size:16px;font-weight:800;color:var(--ink);padding:9px 0;text-align:right;font-variant-numeric:tabular-nums}
+  .mt-card.mudou .mt-campo{border-color:#F5B700}
+  .mt-ref{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.4}
+  .mt-ref button{border:0;background:none;color:var(--red);font-weight:700;font-family:inherit;font-size:12px;padding:0;margin-left:4px}
+  .mt-acoes{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .mt-acoes button,.mt-pct button{border:0;border-radius:12px;padding:9px 12px;font-family:inherit;font-size:13px;font-weight:700;background:var(--bg);color:var(--ink)}
+  .mt-pct{display:inline-flex;align-items:center;gap:6px;background:var(--bg);border-radius:12px;padding:3px 3px 3px 10px;font-size:13px;font-weight:700}
+  .mt-pct input{width:46px;border:0;background:var(--card);border-radius:8px;padding:6px;font-family:inherit;font-weight:800;text-align:center;color:var(--ink)}
+  .mt-pct button{background:var(--card);padding:6px 10px}
+  .mt-rod{display:flex;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;margin:14px -18px -18px;padding:14px 18px calc(14px + var(--safe-bot));border-top:1px solid #EEE9E1;position:sticky;bottom:0;background:var(--card);border-radius:0 0 20px 20px}
+  @media (min-width:900px){.mt-rod{position:static;margin:14px 0 0;padding:14px 0 0}}
+  body.escuro .mt-rod{border-top-color:#2E2E33}
+  .mt-rod small{display:block;color:var(--muted);font-size:12px} .mt-rod b{font-size:20px}
+  .mt-salvar{border:0;border-radius:16px;padding:13px 18px;background:var(--red);color:#fff;font-family:inherit;font-size:15px;font-weight:800;min-width:150px}
+  .mt-salvar:disabled{opacity:.45}
 </style>`);
 
 /* ---------- tema ---------- */
@@ -245,6 +306,7 @@ window.show = show = function(view){
   } else showAnt(view);
   NOVAS.forEach(v => document.getElementById(v).classList.toggle("hidden", v !== view));
   document.body.classList.toggle("na-home", NOVAS.includes(view));
+  document.body.classList.toggle("adm", view === "viewAdmin");
   atual = view;
   aplicaTema(document.body.classList.contains("escuro"));
   if (view === "viewHome") desenhaHome();
@@ -578,6 +640,118 @@ async function abreRede(per){
       <span class="d"><b>${brl(l.vendido)}</b><small style="color:${p >= .9 ? "var(--ok)" : "#B45309"};font-weight:700">${pct(p)} da meta</small></span></button>`;
   }).join("");
   document.querySelectorAll("#rdLista [data-l]").forEach(b => b.onclick = () => abreRanking(b.dataset.l, RD.periodo));
+}
+
+/* ---------- painel do administrador: navegação PC x celular ---------- */
+const SECOES = [
+  ["metas", "meta", "Metas das lojas", "Defina a meta do mês de cada loja. Ao salvar, já aparece para os colaboradores."],
+  ["precos", "doc", "Preços e produtos", "Importe a planilha do Linx, publique a base e confira os produtos."],
+  ["campanha", "promo", "Campanha", "Nome da campanha e período dos preços promocionais."],
+  ["equipe", "pessoas", "Colaboradores", "Cadastro, perfis, lojas e vínculo com o nome do Linx."],
+  ["sistema", "engr", "Sistema", "Opções avançadas."]
+];
+const SEC_DE = {"Base de produtos":"precos","1. Importar planilha":"precos","2. Publicar para os colaboradores":"precos","Conferir produtos":"precos","Campanha":"campanha","Colaboradores":"equipe","Zona de perigo":"sistema"};
+let secAtual = (() => { try{ return localStorage.getItem("fmp_adm_sec") || "metas"; }catch(e){ return "metas"; } })();
+function montaPainel(){
+  const v = document.getElementById("viewAdmin");
+  if (!v || v.dataset.montado) return;
+  v.dataset.montado = "1";
+  const corpo = document.createElement("div"); corpo.className = "adm-corpo";
+  corpo.innerHTML = `<div class="adm-cab"><h2 id="admTit"></h2><p id="admSub"></p></div>
+    <div class="panel largo" data-sec="metas" id="mtPainel"><h3>Metas do mês</h3><div id="mtCorpo"><p>Carregando…</p></div></div>`;
+  [...v.children].forEach(pn => {
+    if (!pn.classList.contains("panel")){ pn.classList.add("largo", "adm-extra"); corpo.appendChild(pn); return; }
+    const t = (pn.querySelector("h3") || {}).textContent || "";
+    pn.dataset.sec = SEC_DE[t.trim()] || "sistema";
+    if (/Conferir|Colaboradores/.test(t)) pn.classList.add("largo");
+    corpo.appendChild(pn);
+  });
+  const nav = document.createElement("nav"); nav.className = "adm-nav";
+  nav.innerHTML = `<span class="tit">PAINEL DO ADMINISTRADOR</span>` +
+    SECOES.map(([k, ic, t]) => `<button data-s="${k}">${svg(ic)}${t}</button>`).join("") +
+    `<span class="sep"></span><button data-ir2="comp">${svg("pix")}Comprovantes PIX</button><button data-ir2="rede">${svg("rede")}Vendas da rede</button><button data-ir2="home">${svg("casa")}Voltar ao início</button>`;
+  v.prepend(nav); v.appendChild(corpo);
+  nav.querySelectorAll("[data-s]").forEach(b => b.onclick = () => mostraSecao(b.dataset.s));
+  nav.querySelector('[data-ir2="comp"]').onclick = () => { const b = document.getElementById("cpAbrirAdmin"); if (b) b.click(); else irPara("comp"); };
+  nav.querySelector('[data-ir2="rede"]').onclick = () => irPara("rede");
+  nav.querySelector('[data-ir2="home"]').onclick = () => irPara("home");
+}
+function mostraSecao(k){
+  secAtual = k; try{ localStorage.setItem("fmp_adm_sec", k); }catch(e){}
+  const v = document.getElementById("viewAdmin");
+  v.querySelectorAll("[data-sec]").forEach(pn => pn.classList.toggle("fora", pn.dataset.sec !== k));
+  v.querySelectorAll(".adm-nav [data-s]").forEach(b => b.classList.toggle("on", b.dataset.s === k));
+  const sx = SECOES.find(x => x[0] === k) || SECOES[0];
+  document.getElementById("admTit").textContent = sx[2]; document.getElementById("admSub").textContent = sx[3];
+  const nb = v.querySelector(`.adm-nav [data-s="${k}"]`); if (nb && nb.scrollIntoView && innerWidth < 900) nb.scrollIntoView({inline: "center", block: "nearest"});
+  if (k === "metas") abreMetas();
+  window.scrollTo(0, 0);
+}
+if (typeof openAdmin === "function"){
+  const oaAnt = openAdmin;
+  window.openAdmin = openAdmin = function(){ oaAnt(); if (!SESSION || !SESSION.admin) return; atual = "viewAdmin"; document.body.classList.add("adm"); montaPainel(); mostraSecao(secAtual); };
+}
+
+/* ---------- metas das lojas ---------- */
+let MT = null, mtPer = null, mtOrig = {};
+const somaMes = (per, n) => { const [a, m] = per.split("-").map(Number); const d = new Date(a, m - 1 + n, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+const centavos = v => v == null || v === "" ? "" : String(Math.round(Number(v) * 100));
+const fmtCent = d => { d = String(d || "").replace(/\D/g, "").replace(/^0+/, ""); if (!d) return ""; d = d.padStart(3, "0"); const int = d.slice(0, -2), dec = d.slice(-2); return Number(int).toLocaleString("pt-BR") + "," + dec; };
+const valorCampo = inp => { const d = inp.value.replace(/\D/g, ""); return d ? Number(d) / 100 : 0; };
+async function abreMetas(per){
+  mtPer = per || mtPer || perAtual();
+  const el = document.getElementById("mtCorpo"); if (!el) return;
+  el.innerHTML = `<p>Carregando…</p>`;
+  try{ MT = await rpc("admin_metas", {p_token: SESSION.token, p_periodo: mtPer}); }
+  catch(e){ el.innerHTML = `<div class="aviso">${esc(msgErro(e))}</div>`; return; }
+  mtOrig = {};
+  const at = perAtual(), opc = [somaMes(at, -1), at, somaMes(at, 1)];
+  const nomeM = p => MESES[+p.split("-")[1] - 1].replace(/^./, c => c.toUpperCase()) + (p.slice(0, 4) !== at.slice(0, 4) ? "/" + p.slice(2, 4) : "");
+  el.innerHTML = `<div class="mt-top"><div class="mt-meses">${opc.map(p => `<button class="${p === mtPer ? "on" : ""}" data-p="${p}">${nomeM(p)}${p === at ? " · atual" : ""}</button>`).join("")}</div>
+      <div class="mt-acoes"><button id="mtCopia">Copiar mês passado</button>
+      <span class="mt-pct">Mês passado +<input id="mtPct" inputmode="decimal" value="5">%<button id="mtAplica">Aplicar</button></span></div></div>
+    <div class="mt-grid">${MT.lojas.map(l => {
+      const ref = l.meta_anterior ? `${MESC[+MT.anterior.split("-")[1] - 1].replace(/^./, c => c.toUpperCase())}: R$ ${curto(Number(l.meta_anterior))}${l.vendido_anterior ? " · bateu " + pct(l.vendido_anterior / l.meta_anterior) : ""}<button data-usa="${esc(l.loja)}">usar</button>` : `Sem meta em ${mesNome(MT.anterior)}`;
+      mtOrig[l.loja] = centavos(l.meta);
+      return `<div class="mt-card" data-l="${esc(l.loja)}"><b>${esc(l.loja)}</b>
+        <label class="mt-campo"><span>R$</span><input inputmode="numeric" autocomplete="off" placeholder="0,00" value="${fmtCent(centavos(l.meta))}" aria-label="Meta ${esc(l.loja)}"></label>
+        <div class="mt-ref">${ref}${l.vendido ? `<br>Vendido: R$ ${curto(Number(l.vendido))}` : ""}</div></div>`; }).join("")}</div>
+    <div class="mt-rod"><div><small>Meta da rede em ${mesNome(mtPer)}</small><b id="mtTotal">—</b></div>
+      <button class="mt-salvar" id="mtSalvar" disabled>Salvar metas</button></div>`;
+  el.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { if (mtSujo() && !confirm("Há metas não salvas. Trocar de mês mesmo assim?")) return; abreMetas(b.dataset.p); });
+  el.querySelectorAll(".mt-campo input").forEach(inp => {
+    inp.addEventListener("input", () => { inp.value = fmtCent(inp.value).slice(0, 18); const n = inp.value.length; try{ inp.setSelectionRange(n, n); }catch(e){} mtAtualiza(); });
+    inp.addEventListener("focus", () => setTimeout(() => { const n = inp.value.length; try{ inp.setSelectionRange(n, n); }catch(e){} }, 0));
+  });
+  const ant = l => (MT.lojas.find(x => x.loja === l) || {}).meta_anterior;
+  const poe = (loja, v) => { const i = el.querySelector(`.mt-card[data-l="${CSS.escape(loja)}"] input`); if (i){ i.value = v ? fmtCent(centavos(v)) : ""; } };
+  el.querySelectorAll("[data-usa]").forEach(b => b.onclick = () => { poe(b.dataset.usa, ant(b.dataset.usa)); mtAtualiza(); });
+  document.getElementById("mtCopia").onclick = () => { MT.lojas.forEach(l => poe(l.loja, l.meta_anterior)); mtAtualiza(); };
+  document.getElementById("mtAplica").onclick = () => {
+    const p = Number(String(document.getElementById("mtPct").value).replace(",", ".")) || 0;
+    MT.lojas.forEach(l => l.meta_anterior && poe(l.loja, Math.round(l.meta_anterior * (1 + p / 100) / 100) * 100)); mtAtualiza();
+  };
+  document.getElementById("mtSalvar").onclick = salvaMetas;
+  mtAtualiza();
+}
+function mtSujo(){ return [...document.querySelectorAll("#mtCorpo .mt-card")].some(c => (c.querySelector("input").value.replace(/\D/g, "").replace(/^0+/, "")) !== (mtOrig[c.dataset.l] || "")); }
+function mtAtualiza(){
+  let tot = 0;
+  document.querySelectorAll("#mtCorpo .mt-card").forEach(c => { const i = c.querySelector("input"); tot += valorCampo(i);
+    c.classList.toggle("mudou", i.value.replace(/\D/g, "").replace(/^0+/, "") !== (mtOrig[c.dataset.l] || "")); });
+  const t = document.getElementById("mtTotal"); if (t) t.textContent = tot ? brl(tot) : "—";
+  const b = document.getElementById("mtSalvar"); if (b){ b.disabled = !mtSujo(); b.textContent = b.disabled ? "Metas salvas" : "Salvar metas"; }
+}
+async function salvaMetas(){
+  const b = document.getElementById("mtSalvar"); b.disabled = true; b.textContent = "Salvando…";
+  const metas = {};
+  document.querySelectorAll("#mtCorpo .mt-card").forEach(c => { metas[c.dataset.l] = valorCampo(c.querySelector("input")); });
+  try{
+    await rpc("admin_salvar_metas", {p_token: SESSION.token, p_periodo: mtPer, p_metas: metas});
+    toast(`Metas de ${mesNome(mtPer)} salvas. Já aparecem para os colaboradores.`);
+    REDE = null; VENDAS = null; await abreMetas(mtPer);
+    try{ carregaVendas && carregaVendas(); }catch(e){}
+  }catch(e){ toast(msgErro(e)); b.disabled = false; b.textContent = "Salvar metas"; }
 }
 
 /* ---------- meses anteriores ---------- */
