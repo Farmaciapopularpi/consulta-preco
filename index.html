@@ -122,6 +122,12 @@
   .litem .v{text-align:right;white-space:nowrap}
   .litem .v s{color:var(--muted);font-size:11px;display:block}
   .litem .v b{color:var(--red)}
+  .litem .sel{flex:none;width:30px;height:30px;border-radius:15px;border:2px solid #D5D1CA;background:var(--card);display:grid;place-items:center;color:transparent;cursor:pointer;padding:0;transition:background .2s,border-color .2s,color .2s}
+  .litem .sel svg{width:16px;height:16px}
+  .litem.on{background:#FDECEC} .litem.on .sel{background:var(--red);border-color:var(--red);color:#fff}
+  body.escuro .litem.on{background:#3A1012}
+  .selbar{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:10px;font-size:13px;color:var(--muted)}
+  .selbar button{border:0;background:none;color:var(--red);font-family:inherit;font-weight:700;font-size:13px;cursor:pointer;padding:4px 0}
 
   .dialog{position:fixed;inset:0;background:rgba(10,10,14,.6);z-index:30;display:grid;place-items:center;padding:20px}
   .dialog .box{background:#fff;border-radius:22px;padding:22px;width:100%;max-width:360px}
@@ -372,6 +378,7 @@
     </div>
     <div class="hist" id="cestaList"></div>
     <label class="entrega" id="entregaBox"><input type="checkbox" id="entregaChk"><span>🛵 Orçamento para entrega</span><small style="color:var(--muted);font-weight:500">grátis a partir de R$ 35</small></label>
+    <label class="entrega" id="totalBox"><input type="checkbox" id="totalChk"><span>🧾 Mostrar total no orçamento<small style="display:block;color:var(--muted);font-weight:500;font-size:12px;margin-top:2px">Desmarque para mandar só a descrição e o preço</small></span></label>
     <div id="cestaTotal"></div>
     <button class="mini" id="cestaAvulso" style="margin-top:10px;width:100%;padding:12px;font-size:14px">＋ Adicionar item manual</button>
     <div class="row" style="margin-top:14px"><button class="bigbtn btn-red" id="cestaCopiar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copiar orçamento</button></div>
@@ -1385,6 +1392,8 @@ const LS_CESTA = "fmp_cesta_v1";
 const ENTREGA_TAXA = 2.00, ENTREGA_GRATIS_A_PARTIR = 35.00;   // regra da entrega
 const LS_ENTREGA = "fmp_cesta_entrega";
 let ENTREGA = lsGet(LS_ENTREGA); if (ENTREGA === null) ENTREGA = true;
+const LS_MTOTAL = "fmp_cesta_total";
+let MTOTAL = lsGet(LS_MTOTAL); if (MTOTAL === null) MTOTAL = true;
 function taxaEntrega(sub){ return !ENTREGA || !CESTA.length ? 0 : (sub >= ENTREGA_GRATIS_A_PARTIR ? 0 : ENTREGA_TAXA); }
 const CESTA_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10h14l-1.4 9.1a2 2 0 0 1-2 1.7H8.4a2 2 0 0 1-2-1.7z"/><path d="M9 10l3-6 3 6"/><path d="M3 10h18"/><path d="M10 14v3M14 14v3"/></svg>';
 let CESTA = lsGet(LS_CESTA) || [];
@@ -1439,11 +1448,11 @@ function renderCesta(){
   const list = $("cestaList");
   if (!CESTA.length){
     list.innerHTML = `<div class="cvazia">${CESTA_ICON}<div><b>Cesta vazia</b></div><div style="font-size:13px;margin-top:4px">Leia um produto e toque em <b>Adicionar à cesta</b>.</div></div>`;
-    $("entregaBox").classList.add("hidden");
+    $("entregaBox").classList.add("hidden"); $("totalBox").classList.add("hidden");
     $("cestaTotal").innerHTML = ""; ["cestaCopiar","cestaImg"].forEach(id => { $(id).disabled = true; $(id).style.opacity=.5; }); return;
   }
   ["cestaCopiar","cestaImg"].forEach(id => { $(id).disabled = false; $(id).style.opacity=1; });
-  $("entregaBox").classList.remove("hidden");
+  $("totalBox").classList.remove("hidden"); $("entregaBox").classList.toggle("hidden", !MTOTAL);
   list.innerHTML = CESTA.map((x,i) => {
     const pr = precosCesta(x);
     return `<div class="ci">
@@ -1455,7 +1464,7 @@ function renderCesta(){
       <button class="dscbtn${x.dsc?' on':''}" data-dsc="${i}">${x.dsc?`🏷️ Desconto ${descLabel(x.dsc)} · editar`:"🏷️ Dar desconto"}</button></div>`;
   }).join("");
   const t = cestaTotal();
-  $("entregaChk").checked = ENTREGA;
+  $("entregaChk").checked = ENTREGA; $("totalChk").checked = MTOTAL;
   const linhaEntrega = !ENTREGA ? "" : (t.taxa > 0
       ? `<div class="r frete"><span>Taxa de entrega</span><span>+ ${fmt(t.taxa)}</span></div>`
       : `<div class="r gratis"><span>Entrega</span><span>GRÁTIS 🎉</span></div>`);
@@ -1541,11 +1550,11 @@ function textoOrcamento(){
   CESTA.forEach(x => {
     const pr = precosCesta(x);
     let l = `${x.q}x ${resumo(pr.d)}\n   `;
-    l += pr.de!=null ? `~${fmt(pr.de)}~ por *${fmt(pr.un)}*` : `${fmt(pr.un)}`;
-    if (pr.desc > 0) l += ` (desconto ${descLabel(x.dsc)})`;
-    if (x.q > 1) l += ` cada = ${fmt(pr.un*x.q)}`;
+    l += pr.de!=null ? `~${fmt(pr.de)}~ por *${fmt(pr.un)}*` : (MTOTAL ? `${fmt(pr.un)}` : `*${fmt(pr.un)}*`);
+    if (x.q > 1) l += MTOTAL ? ` cada = ${fmt(pr.un*x.q)}` : ` cada`;
     linhas.push(l);
   });
+  if (!MTOTAL){ linhas.push("", validadeTxt()); return linhas.join("\n"); }
   const t = cestaTotal();
   if (ENTREGA){
     linhas.push("", `Subtotal: ${fmt(t.sub)}`);
@@ -1599,8 +1608,8 @@ async function gerarImagem(){
   const S = 2, W = 540, pad = 28;
   const itens = CESTA.map(x => ({x, pr: precosCesta(x)}));
   const t = cestaTotal();
-  const linhaH = it => it.pr.de!=null || it.x.q>1 ? 62 : 50;
-  const H = 150 + 56 + itens.reduce((a,it)=>a+linhaH(it),0) + 24 + (t.eco>0.004?150:110) + 20 + (ENTREGA?26:0);
+  const linhaH = it => it.pr.de!=null || (MTOTAL && it.x.q>1) ? 62 : 50;
+  const H = 150 + 56 + itens.reduce((a,it)=>a+linhaH(it),0) + 24 + (MTOTAL ? (t.eco>0.004?150:110) + (ENTREGA?26:0) : 16) + 20;
   const cv = document.createElement("canvas"); cv.width = W*S; cv.height = H*S;
   const c = cv.getContext("2d"); c.scale(S,S);
   const F = (w,sz) => `${w} ${sz}px Poppins, Arial, sans-serif`;
@@ -1624,19 +1633,23 @@ async function gerarImagem(){
   itens.forEach((it,i) => {
     const {x, pr} = it, h = linhaH(it);
     c.textAlign = "left"; c.fillStyle = "#1F1A17"; c.font = F(600,15);
-    c.fillText(`${x.q}x  ${cortar(c, resumo(pr.d), W-2*pad-120)}`, pad+6, y+18);
-    c.textAlign = "right"; c.font = F(800,16); c.fillStyle = "#1F1A17";
-    c.fillText(fmt(pr.un*x.q), W-pad-6, y+18);
-    if (pr.de!=null || x.q>1){
+    c.fillText(`${x.q}x  ${cortar(c, resumo(pr.d), W-2*pad-(MTOTAL?120:160))}`, pad+6, y+18);
+    c.textAlign = "right"; c.font = F(800,16); c.fillStyle = MTOTAL ? "#1F1A17" : "#D7141A";
+    c.fillText(MTOTAL ? fmt(pr.un*x.q) : fmt(pr.un) + (x.q>1 ? " cada" : ""), W-pad-6, y+18);
+    if (pr.de!=null || (MTOTAL && x.q>1)){
       c.textAlign = "left"; c.font = F(500,13); let xx = pad+30;
-      if (pr.de!=null){ c.fillStyle = "#8A817A"; const s1 = fmt(pr.de); c.fillText(s1, xx, y+42); const w1 = c.measureText(s1).width; c.fillRect(xx, y+37, w1, 1.4); xx += w1 + 8; c.fillStyle = "#D7141A"; c.font = F(700,13); const s2 = fmt(pr.un) + (x.q>1?" cada":""); c.fillText(s2, xx, y+42);
-        if (pr.desc>0){ xx += c.measureText(s2).width + 10; c.fillStyle = "#118A3E"; c.font = F(800,12); c.fillText("desconto " + descLabel(x.dsc), xx, y+42); } }
+      if (pr.de!=null){ c.fillStyle = "#8A817A"; const s1 = fmt(pr.de); c.fillText(s1, xx, y+42); const w1 = c.measureText(s1).width; c.fillRect(xx, y+37, w1, 1.4); xx += w1 + 8; if (!MTOTAL){ y += h; if (i < itens.length-1){ c.fillStyle = "#EEEAE4"; c.fillRect(pad+6, y-8, W-2*pad-12, 1); } return; } c.fillStyle = "#D7141A"; c.font = F(700,13); const s2 = "por " + fmt(pr.un) + (x.q>1?" cada":""); c.fillText(s2, xx, y+42); }
       else { c.fillStyle = "#8A817A"; c.fillText(fmt(pr.un)+" cada", xx, y+42); }
     }
     y += h;
     if (i < itens.length-1){ c.fillStyle = "#EEEAE4"; c.fillRect(pad+6, y-8, W-2*pad-12, 1); }
   });
   y = 160 + cardH + 14;
+  if (!MTOTAL){
+    c.fillStyle = "#8A817A"; c.textAlign = "center"; c.font = F(500,12);
+    c.fillText(validadeTxt().replace(/_/g,""), W/2, y + 16);
+    return new Promise(r => cv.toBlob(r, "image/png"));
+  }
   // total
   const extra = ENTREGA ? 26 : 0;
   const th = (t.eco>0.004 ? 118 : 80) + extra;
@@ -1720,13 +1733,31 @@ function showList(list, q){
     <div class="pname" style="font-size:16px">“${esc(q)}”</div>
     <div class="list" style="max-height:55vh;margin-top:10px">${list.map(i=>`
       <div class="litem" data-k="${esc(normCode(i.c))}" style="cursor:pointer">
+        <button class="sel" aria-label="Selecionar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></button>
         <div class="n">${esc(i.d)}<span class="c">${esc(i.c)}</span></div>
         <div class="v">${isPromo(i) && i.p!=null ? `<s>${fmt(i.p)}</s>`:""}<b>${fmt(precoAtual(i))}</b></div>
       </div>`).join("")}</div>
-    <div class="row"><button class="bigbtn btn-ghost" id="rClose" style="font-size:15px">Fechar</button></div></div>`;
+    <div class="selbar"><span id="selInfo">Toque na bolinha para escolher vários</span><button id="selTodos">Selecionar todos</button></div>
+    <div class="row"><button class="bigbtn btn-ghost" id="rClose" style="font-size:15px">Fechar</button><button class="bigbtn btn-yellow hidden" id="selAdd" style="font-size:15px"></button></div></div>`;
   ov.classList.remove("hidden");
   $("rClose").onclick = closeResult;
-  ov.querySelectorAll(".litem").forEach(el => el.onclick = () => { const it = DB.items[el.dataset.k]; showResult(it.c, it); });
+  const SEL = new Set();
+  const selUpd = () => {
+    const n = SEL.size;
+    $("selInfo").textContent = n ? `${n} selecionado(s)` : "Toque na bolinha para escolher vários";
+    $("selTodos").textContent = n === list.length ? "Limpar seleção" : "Selecionar todos";
+    $("selAdd").classList.toggle("hidden", !n); $("selAdd").textContent = `Adicionar ${n} à cesta`;
+    ov.querySelectorAll(".litem").forEach(el => el.classList.toggle("on", SEL.has(el.dataset.k)));
+  };
+  ov.querySelectorAll(".litem").forEach(el => el.onclick = e => {
+    if (e.target.closest(".sel")){ e.stopPropagation(); SEL.has(el.dataset.k) ? SEL.delete(el.dataset.k) : SEL.add(el.dataset.k); selUpd(); return; }
+    const it = DB.items[el.dataset.k]; showResult(it.c, it);
+  });
+  $("selTodos").onclick = () => { if (SEL.size === list.length) SEL.clear(); else list.forEach(i => SEL.add(normCode(i.c))); selUpd(); };
+  $("selAdd").onclick = () => {
+    let n = 0; SEL.forEach(k => { const it = DB.items[k]; if (it){ addCesta(it); n++; } });
+    closeResult(); toast(n === 1 ? "1 produto adicionado à cesta." : `${n} produtos adicionados à cesta.`);
+  };
   ov.onclick = e => { if (e.target === ov) closeResult(); };
 }
 
@@ -1844,6 +1875,7 @@ $("cestaMais").onclick = () => { show("viewScan"); startScan(); };
 $("cestaCopiar").onclick = copiarOrcamento;
 $("cestaImg").onclick = enviarImagem;
 $("cestaAvulso").onclick = itemAvulso;
+$("totalChk").onchange = e => { MTOTAL = e.target.checked; lsSet(LS_MTOTAL, MTOTAL); renderCesta(); };
 $("entregaChk").onchange = e => { ENTREGA = e.target.checked; lsSet(LS_ENTREGA, ENTREGA); renderCesta(); updCestaUI(); };
 $("cestaLimpar").onclick = () => { if (!CESTA.length) return; confirmBox("Esvaziar a cesta?", () => { CESTA = []; salvaCesta(); renderCesta(); }); };
 $("cfBusca").oninput = drawColabs; $("cfLoja").onchange = drawColabs; $("cfOrdem").onchange = drawColabs;
@@ -1913,6 +1945,6 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && sca
 loadDB();
 </script>
 <script src="comprovantes.js?v=2"></script>
-<script src="inicio.js?v=7"></script>
+<script src="inicio.js?v=8"></script>
 </body>
 </html>
