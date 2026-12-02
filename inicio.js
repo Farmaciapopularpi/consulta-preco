@@ -234,6 +234,29 @@ document.head.insertAdjacentHTML("beforeend", `<style id="inicioCss">
   .mt-rod small{display:block;color:var(--muted);font-size:12px} .mt-rod b{font-size:20px}
   .mt-salvar{border:0;border-radius:16px;padding:13px 18px;background:var(--red);color:#fff;font-family:inherit;font-size:15px;font-weight:800;min-width:150px}
   .mt-salvar:disabled{opacity:.45}
+  /* ---- v5: importar relatórios ---- */
+  .im-drop{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px dashed #E3DED6;border-radius:18px;padding:26px 14px;text-align:center;cursor:pointer;margin-top:8px;transition:background .15s,border-color .15s}
+  .im-drop b{color:var(--red);font-size:16px} .im-drop span{font-size:13px;color:var(--muted)}
+  .im-drop:hover,.im-drop.sobre{background:var(--bg);border-color:var(--red)}
+  body.escuro .im-drop{border-color:#3A3A40}
+  .im-res{margin-top:14px;border:1px solid #EEE9E1;border-radius:16px;padding:14px;background:var(--bg)}
+  body.escuro .im-res{border-color:#2E2E33}
+  .im-res h4{margin:0 0 4px;font-size:16px} .im-res p{margin:0 0 10px;font-size:13px;color:var(--muted)}
+  .im-tab{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 4px}
+  .im-tab th{text-align:left;font-size:11px;color:var(--muted);font-weight:700;padding:6px 6px;border-bottom:1px solid #E3DED6}
+  .im-tab td{padding:7px 6px;border-bottom:1px solid #EEE9E1} .im-tab td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .im-tab tr.tot td{font-weight:800;border-bottom:0}
+  body.escuro .im-tab th,body.escuro .im-tab td{border-color:#2E2E33}
+  .im-scroll{max-height:340px;overflow:auto}
+  .im-aviso{font-size:13px;border-radius:12px;padding:9px 12px;margin:8px 0;background:#FFF4CC;color:#7A5300}
+  body.escuro .im-aviso{background:#3A2E05;color:#FFD34D}
+  .im-acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .im-acoes button{border:0;border-radius:14px;padding:12px 18px;font-family:inherit;font-size:14px;font-weight:800}
+  .im-ok{background:var(--red);color:#fff} .im-ok:disabled{opacity:.5} .im-canc{background:var(--card);color:var(--ink)}
+  .im-hist{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #EEE9E1;font-size:13px}
+  .im-hist:last-child{border-bottom:0} .im-hist small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+  body.escuro .im-hist{border-color:#2E2E33}
+  .up{color:#B42318;font-weight:700} .dn{color:#118A3E;font-weight:700}
 </style>`);
 
 /* ---------- tema ---------- */
@@ -644,6 +667,7 @@ async function abreRede(per){
 
 /* ---------- painel do administrador: navegação PC x celular ---------- */
 const SECOES = [
+  ["importar", "baixar", "Importar relatórios", "Escolha o relatório de vendas (.html) ou a alteração de preços do Linx (.pdf). O app confere tudo e mostra um resumo antes de gravar."],
   ["metas", "meta", "Metas das lojas", "Defina a meta do mês de cada loja. Ao salvar, já aparece para os colaboradores."],
   ["precos", "doc", "Preços e produtos", "Importe a planilha do Linx, publique a base e confira os produtos."],
   ["campanha", "promo", "Campanha", "Nome da campanha e período dos preços promocionais."],
@@ -658,6 +682,11 @@ function montaPainel(){
   v.dataset.montado = "1";
   const corpo = document.createElement("div"); corpo.className = "adm-corpo";
   corpo.innerHTML = `<div class="adm-cab"><h2 id="admTit"></h2><p id="admSub"></p></div>
+    <div class="panel largo" data-sec="importar" id="imPainel"><h3>Importar relatório</h3>
+      <label class="im-drop" id="imDrop"><b>Escolher arquivo</b><span>Relatório de vendas (.html) ou alteração de preços (.pdf)</span>
+      <input type="file" id="imArq" accept=".html,.htm,.pdf,text/html,application/pdf" hidden></label>
+      <div id="imPrev"></div></div>
+    <div class="panel largo" data-sec="importar"><h3>Últimas importações</h3><div id="imHist"><p>Carregando…</p></div></div>
     <div class="panel largo" data-sec="metas" id="mtPainel"><h3>Metas do mês</h3><div id="mtCorpo"><p>Carregando…</p></div></div>`;
   [...v.children].forEach(pn => {
     if (!pn.classList.contains("panel")){ pn.classList.add("largo", "adm-extra"); corpo.appendChild(pn); return; }
@@ -672,6 +701,11 @@ function montaPainel(){
     `<span class="sep"></span><button data-ir2="comp">${svg("pix")}Comprovantes PIX</button><button data-ir2="rede">${svg("rede")}Vendas da rede</button><button data-ir2="home">${svg("casa")}Voltar ao início</button>`;
   v.prepend(nav); v.appendChild(corpo);
   nav.querySelectorAll("[data-s]").forEach(b => b.onclick = () => mostraSecao(b.dataset.s));
+  const arq = document.getElementById("imArq"), drop = document.getElementById("imDrop");
+  arq.onchange = () => { if (arq.files[0]) imLer(arq.files[0]); arq.value = ""; };
+  drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("sobre"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("sobre"));
+  drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("sobre"); if (e.dataTransfer.files[0]) imLer(e.dataTransfer.files[0]); });
   nav.querySelector('[data-ir2="comp"]').onclick = () => { const b = document.getElementById("cpAbrirAdmin"); if (b) b.click(); else irPara("comp"); };
   nav.querySelector('[data-ir2="rede"]').onclick = () => irPara("rede");
   nav.querySelector('[data-ir2="home"]').onclick = () => irPara("home");
@@ -685,11 +719,140 @@ function mostraSecao(k){
   document.getElementById("admTit").textContent = sx[2]; document.getElementById("admSub").textContent = sx[3];
   const nb = v.querySelector(`.adm-nav [data-s="${k}"]`); if (nb && nb.scrollIntoView && innerWidth < 900) nb.scrollIntoView({inline: "center", block: "nearest"});
   if (k === "metas") abreMetas();
+  if (k === "importar") imHistorico();
   window.scrollTo(0, 0);
 }
 if (typeof openAdmin === "function"){
   const oaAnt = openAdmin;
   window.openAdmin = openAdmin = function(){ oaAnt(); if (!SESSION || !SESSION.admin) return; atual = "viewAdmin"; document.body.classList.add("adm"); montaPainel(); mostraSecao(secAtual); };
+}
+
+/* ---------- importar relatórios ---------- */
+const LOJAS6 = ["Valença","Novo Oriente","Pimenteiras","Inhuma","Ipiranga","Elesbão Veloso"];
+let IMP = null;
+const numBR = t => { t = String(t || "").replace(/R\$|\s/g, "").trim(); if (!t || t === "—" || t === "-") return null; const n = Number(t.replace(/\./g, "").replace(",", ".")); return isFinite(n) ? n : null; };
+const normLoja = t => { const a = String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+  return LOJAS6.find(l => { const b = l.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); return a === b || a.startsWith(b.split(" ")[0]) && b.split(" ")[0].length > 4; }) || null; };
+function imHoras(sub, ano, mesFim, diaFim){
+  // procura "dd/mm (HHhMM)", "dd/mm HHhMM" ou só "HHhMM"; o que vier depois de "Elesb" vale para Elesbão
+  const re = /(?:(\d{2})\/(\d{2})\s*\(?\s*)?(\d{1,2})h(\d{2})/g; let m, ult = 0, geral = null, eles = null;
+  while ((m = re.exec(sub))){
+    const antes = sub.slice(ult, m.index); ult = re.lastIndex;
+    const d = m[1] || diaFim, me = m[2] || mesFim;
+    const iso = `${ano}-${me}-${d}T${String(m[3]).padStart(2, "0")}:${m[4]}:00-03:00`;
+    if (/elesb/i.test(antes)){ if (!eles) eles = iso; } else if (!geral) geral = iso;
+  }
+  return {geral, eles: eles || geral};
+}
+function imParseVendas(html, nome){
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const sub = (doc.querySelector(".subtitle") || {}).textContent || "";
+  const per = sub.match(/Per[ií]odo:\s*(\d{2})\/(\d{2})\/(\d{4})\s*a\s*(\d{2})\/(\d{2})\/(\d{4})/i);
+  if (!per) throw new Error("Não encontrei o período no relatório (ex.: “Período: 01/12/2026 a 02/12/2026”).");
+  const periodo = `${per[6]}-${per[5]}`, h = imHoras(sub, per[6], per[5], per[4]);
+  const lojas = [], vend = [], avisos = [];
+  doc.querySelectorAll(".tab[data-target]").forEach(tab => {
+    const loja = normLoja(tab.textContent); const pn = doc.getElementById(tab.dataset.target);
+    if (!pn) return; if (!loja){ avisos.push(`Aba “${tab.textContent.trim()}” não é uma das 6 lojas — ignorada.`); return; }
+    const ts = loja === "Elesbão Veloso" ? h.eles : h.geral;
+    const kv = [...pn.querySelectorAll(".kpi-row .kpi")].map(k => [((k.querySelector(".kpi-label") || {}).textContent || "").toLowerCase(), (k.querySelector(".kpi-value") || {}).textContent]);
+    const kpi = rx => { const f = kv.find(([l]) => rx.test(l)); return f ? numBR(f[1]) : null; };
+    let meta = null; pn.querySelectorAll(".goal-item").forEach(g => { if (/^meta$/i.test(((g.querySelector(".goal-label") || {}).textContent || "").trim())) meta = numBR((g.querySelector(".goal-value") || {}).textContent); });
+    const hd = [...pn.querySelectorAll("thead th")].map(t => t.textContent.trim().toLowerCase());
+    const col = rx => hd.findIndex(x => rx.test(x));
+    const ci = {nome: col(/funcion/), pu: col(/^und\.?\s*perf/), ptk: col(/^tk\.?\s*med/), pvd: col(/perfumaria/), gen: col(/gen[eé]rico/), geral: col(/total\s*vd/), ttk: col(/total\s*tk/), tu: col(/total\s*und/)};
+    if (ci.nome < 0 || ci.geral < 0) throw new Error(`A tabela da loja ${loja} não tem as colunas esperadas (Funcionário / total vd. líq).`);
+    let soma = 0;
+    pn.querySelectorAll("tbody tr").forEach(tr => {
+      const td = [...tr.children].map(c => c.textContent.trim()); const g = i => i >= 0 ? td[i] : null;
+      if (!g(ci.nome)) return;
+      const v = {loja, nome: g(ci.nome), geral: numBR(g(ci.geral)) || 0, genericos: numBR(g(ci.gen)), perf_und: numBR(g(ci.pu)), perf_tk: numBR(g(ci.ptk)), perf_vd: numBR(g(ci.pvd)), total_tk: numBR(g(ci.ttk)), total_und: numBR(g(ci.tu)), atualizado_em: ts};
+      soma += v.geral; vend.push(v);
+    });
+    const vendido = kpi(/venda\s*l[ií]q/) ?? soma;
+    if (Math.abs(vendido - soma) > 1) avisos.push(`${loja}: total da loja (${brl(vendido)}) diferente da soma dos vendedores (${brl(soma)}).`);
+    lojas.push({loja, meta, vendido, unidades: kpi(/unidades/), vendedores: kpi(/vendedores/) ?? pn.querySelectorAll("tbody tr").length, atualizado_em: ts, n: pn.querySelectorAll("tbody tr").length});
+  });
+  if (!lojas.length) throw new Error("Não encontrei as lojas no arquivo. É o relatório de vendas por vendedor?");
+  const falta = LOJAS6.filter(l => !lojas.some(x => x.loja === l)); if (falta.length) avisos.push("Lojas que não vieram no relatório: " + falta.join(", ") + ".");
+  if (!h.geral) avisos.push("Não achei o horário de atualização no relatório — vou usar a hora de agora.");
+  return {tipo: "vendas", arquivo: nome, periodo, inicio: `${per[1]}/${per[2]}`, fim: `${per[4]}/${per[5]}`, lojas, vend, avisos, horas: h};
+}
+async function imParsePrecos(file){
+  const linhas = await pdfToLines(file);
+  if (!linhas.some(l => /ALTERA[CÇ][AÃ]O\s+NO\s+PRE[CÇ]O/i.test(l))) throw new Error("Esse PDF não parece o relatório “Alteração no preço de venda” do Linx.");
+  const per = (linhas.find(l => /\d{2}\/\d{2}\/\d{4}.*\d{2}\/\d{2}\/\d{4}/.test(l)) || "").replace(/\s+/g, " ").match(/(\d{2}\/\d{2}\/\d{4})\D.*?(\d{2}\/\d{2}\/\d{4})/);
+  const itens = [];
+  linhas.forEach(l => {
+    const t = l.replace(/\s+/g, " ").trim();
+    const m = t.match(/^(\d{2}\/\d{2}\/\d{2})\s+(\d{2}:\d{2})\s+(\d{4,14})\s+(.+?)\s+((?:\d{1,3}\.)*\d+,\d{2})\s+((?:\d{1,3}\.)*\d+,\d{2})(?:\s+(.*))?$/);
+    if (m) itens.push({quando: m[1] + " " + m[2], k: normCode(m[3]) || m[3], c: m[3], d: m[4].trim(), antes: numBR(m[5]), p: numBR(m[6]), usuario: (m[7] || "").trim()});
+  });
+  if (!itens.length) throw new Error("Não encontrei produtos no relatório de alteração de preços.");
+  const ult = {}; itens.forEach(i => ult[i.k] = i);   // vale a última alteração de cada produto
+  const lista = Object.values(ult).map(i => ({...i, naBase: !!DB.items[i.k], baseAntes: DB.items[i.k] ? DB.items[i.k].p : null}));
+  return {tipo: "precos", arquivo: file.name, periodo: per ? per[1] + " a " + per[2] : "", itens: lista, linhas: itens.length,
+    avisos: lista.filter(i => i.p >= i.antes * 3 && i.antes > 1).map(i => `${i.d}: preço subiu muito (${brl(i.antes)} → ${brl(i.p)}). Confira.`)};
+}
+async function imLer(file){
+  const el = document.getElementById("imPrev"); IMP = null;
+  el.innerHTML = `<div class="im-res"><p>Lendo ${esc(file.name)}…</p></div>`;
+  try{
+    if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") IMP = await imParsePrecos(file);
+    else if (/\.html?$/i.test(file.name) || /html/.test(file.type)) IMP = imParseVendas(await file.text(), file.name);
+    else throw new Error("Formato não reconhecido. Envie o relatório de vendas (.html) ou a alteração de preços (.pdf).");
+  }catch(e){ el.innerHTML = `<div class="im-res"><h4>Não deu para importar</h4><div class="im-aviso">${esc(e.message || e)}</div><p>Nada foi gravado.</p></div>`; return; }
+  imMostra();
+}
+function imMostra(){
+  const el = document.getElementById("imPrev"), I = IMP;
+  const av = (I.avisos || []).map(a => `<div class="im-aviso">⚠️ ${esc(a)}</div>`).join("");
+  if (I.tipo === "vendas"){
+    const tot = I.lojas.reduce((a, l) => a + l.vendido, 0), hora = iso => iso ? quando(iso) : "agora";
+    el.innerHTML = `<div class="im-res"><h4>Relatório de vendas · ${mesAno(I.periodo)}</h4>
+      <p>${esc(I.arquivo)} · período ${I.inicio} a ${I.fim} · atualizado ${hora(I.horas.geral)}${I.horas.eles && I.horas.eles !== I.horas.geral ? ` (Elesbão ${hora(I.horas.eles)})` : ""}</p>${av}
+      <div class="im-scroll"><table class="im-tab"><tr><th>Loja</th><th style="text-align:right">Vendido</th><th style="text-align:right">Vend.</th><th style="text-align:right">Meta no relatório</th></tr>
+      ${I.lojas.map(l => `<tr><td>${esc(l.loja)}</td><td class="n">${brl(l.vendido)}</td><td class="n">${l.n}</td><td class="n">${l.meta ? brl(l.meta) : "—"}</td></tr>`).join("")}
+      <tr class="tot"><td>Rede</td><td class="n">${brl(tot)}</td><td class="n">${I.vend.length}</td><td></td></tr></table></div>
+      <p style="margin-top:8px">Se a loja já tem meta lançada no app, ela continua valendo.</p>
+      <div class="im-acoes"><button class="im-ok" id="imOk">Confirmar importação</button><button class="im-canc" id="imCanc">Cancelar</button></div></div>`;
+  } else {
+    const subiu = i => i.p > i.antes;
+    el.innerHTML = `<div class="im-res"><h4>Alteração de preços · ${I.itens.length} produto(s)</h4>
+      <p>${esc(I.arquivo)}${I.periodo ? " · " + esc(I.periodo) : ""}${I.linhas > I.itens.length ? ` · ${I.linhas - I.itens.length} alteração(ões) repetida(s): vale a última` : ""}</p>${av}
+      ${DB.source === "local-import" ? `<div class="im-aviso">⚠️ Este aparelho tem alterações na base que ainda não foram publicadas. Ao importar, a base daqui será recarregada da nuvem.</div>` : ""}
+      <div class="im-scroll"><table class="im-tab"><tr><th>Produto</th><th style="text-align:right">Antes</th><th style="text-align:right">Agora</th></tr>
+      ${I.itens.map(i => `<tr><td>${esc(i.d)}<br><small style="color:var(--muted)">${esc(i.c)}${i.naBase ? "" : " · novo na base"}</small></td><td class="n">${brl(i.antes)}</td><td class="n ${subiu(i) ? "up" : "dn"}">${brl(i.p)}</td></tr>`).join("")}</table></div>
+      <div class="im-acoes"><button class="im-ok" id="imOk">Aplicar ${I.itens.length} preço(s)</button><button class="im-canc" id="imCanc">Cancelar</button></div></div>`;
+  }
+  document.getElementById("imCanc").onclick = () => { IMP = null; el.innerHTML = ""; };
+  document.getElementById("imOk").onclick = imGrava;
+}
+async function imGrava(){
+  const I = IMP, b = document.getElementById("imOk"), el = document.getElementById("imPrev"); if (!I) return;
+  b.disabled = true; b.textContent = "Gravando…";
+  try{
+    if (I.tipo === "vendas"){
+      const r = await rpc("admin_importar_vendas", {p_token: SESSION.token, p_periodo: I.periodo, p_lojas: I.lojas.map(({n, ...l}) => l), p_vendedores: I.vend, p_arquivo: I.arquivo});
+      const nv = (r.nao_vinculados || []);
+      el.innerHTML = `<div class="im-res"><h4>✅ Vendas de ${mesNome(I.periodo)} importadas</h4><p>${r.lojas} lojas · ${r.vendedores} vendedores · ${brl(Number(r.total))}. Os colaboradores já veem os números novos.</p>
+        ${nv.length ? `<details class="im-aviso"><summary>${nv.length} nome(s) do relatório sem colaborador vinculado — toque para ver</summary><p style="margin:6px 0 0;color:inherit">${nv.map(x => esc(x.nome) + " (" + esc(x.loja) + ")").join(", ")}.<br>Vincule em Colaboradores → Perfil e Linx.</p></details>` : ""}</div>`;
+      VENDAS = null; REDE = null; try{ carregaVendas(); }catch(e){}
+    } else {
+      const r = await rpc("admin_alterar_precos", {p_token: SESSION.token, p_itens: I.itens.map(i => ({k: i.k, d: i.d, p: i.p})), p_arquivo: I.arquivo});
+      try{ const base = await rpc("get_base", {p_token: SESSION.token}); DB = fromJSON(base); DB.source = "nuvem"; await idbSet(LS_KEY, DB); renderAdmin(); renderMeta(); }catch(e){}
+      el.innerHTML = `<div class="im-res"><h4>✅ Preços aplicados</h4><p>${r.atualizados} produto(s) atualizado(s)${r.novos ? ` e ${r.novos} cadastrado(s)` : ""}. Os colaboradores recebem a base nova ao abrir o app.</p></div>`;
+    }
+    IMP = null; imHistorico();
+  }catch(e){ b.disabled = false; b.textContent = "Tentar de novo"; el.querySelector(".im-res").insertAdjacentHTML("beforeend", `<div class="im-aviso">⚠️ ${esc(msgErro(e))} — nada foi gravado.</div>`); }
+}
+async function imHistorico(){
+  const el = document.getElementById("imHist"); if (!el) return;
+  try{
+    const L = await rpc("admin_importacoes", {p_token: SESSION.token});
+    el.innerHTML = !L.length ? `<p>Nenhuma importação feita pelo app ainda.</p>` : L.map(x => `<div class="im-hist"><div><b>${x.tipo === "vendas" ? "Vendas · " + mesAno(x.periodo) : "Alteração de preços"}</b><small>${esc(x.arquivo || "")}</small></div>
+      <div style="text-align:right">${x.tipo === "vendas" ? brl(Number(x.resumo.total || 0)) + " · " + (x.resumo.vendedores || 0) + " vend." : (x.resumo.atualizados || 0) + " atualizados" + (x.resumo.novos ? " · " + x.resumo.novos + " novos" : "")}<small>${esc(quando(x.em))} · ${esc(x.por || "")}</small></div></div>`).join("");
+  }catch(e){ el.innerHTML = `<p>${esc(msgErro(e))}</p>`; }
 }
 
 /* ---------- metas das lojas ---------- */
