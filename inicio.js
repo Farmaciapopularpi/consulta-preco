@@ -352,6 +352,7 @@ function irPara(dest){
     else if (dest === "rede") abreRede();
     else if (dest === "hist") abreHist();
     else if (dest === "promo"){ atendimento = true; abrePromo(); }
+    else if (dest === "dias") abreDias();
     else if (dest === "painel") openAdmin();
     else if (dest === "senha") trocarSenha();
     else if (dest === "sair") confirmBox("Sair do app neste aparelho?", () => doLogout());
@@ -362,7 +363,7 @@ function irPara(dest){
 function itensMenu(){
   const p = perfil(), I = [];
   I.push(["home","casa","Início"],["scan","scan","Consultar preço"],["promo","promo","Promoções ativas"],["cesta","cesta","Cesta / orçamento"],["comp","pix","Comprovantes PIX"]);
-  if (p !== "admin") I.push(["meta","meta","Minha meta"]);
+  if (p !== "admin") I.push(["meta","meta","Minha meta"],["dias","hist","Vendas dia a dia"]);
   I.push(["hist","hist","Meses anteriores"]);
   if (p === "gerente") I.push(["rank","ranking","Ranking da loja"]);
   if (p === "admin") I.push(["#","","GESTÃO"],["rede","rede","Visão da rede"],["rank","ranking","Rankings das lojas"],["painel","engr","Preços e usuários"]);
@@ -371,7 +372,7 @@ function itensMenu(){
 }
 function desenhaGaveta(){
   const nav = document.getElementById("gvNav");
-  const marcado = {viewHome:"home",viewScan:"scan",viewCesta:"cesta",viewComp:"comp",viewRank:"rank",viewRede:"rede",viewHist:"hist",viewAdmin:"painel",viewPromo:"promo"}[atual] || "";
+  const marcado = {viewHome:"home",viewScan:"scan",viewCesta:"cesta",viewComp:"comp",viewRank:"rank",viewRede:"rede",viewHist:"hist",viewAdmin:"painel",viewPromo:"promo",viewDias:"dias"}[atual] || "";
   nav.innerHTML = `<div class="quem"><div class="avatar">${esc(iniciais(SESSION && SESSION.nome))}</div><div><b>${esc(primeiroNome(SESSION && SESSION.nome))}</b><span>${esc(nomePerfil(perfil()).toUpperCase())} · ${esc(((SESSION && SESSION.loja) || "").toUpperCase())}</span></div></div>` +
     itensMenu().map(([d, ic, t]) => d === "#" ? `<div class="grupo">${t}</div>` :
       d === "tema" ? `<button class="it" data-tema="1"><span class="js-tema-ic">${svg(document.body.classList.contains("escuro") ? "sol" : "lua")}</span><span id="gvTemaTxt">${document.body.classList.contains("escuro") ? "Tema claro" : "Tema escuro"}</span></button>` :
@@ -428,6 +429,7 @@ function desenhaHome(){
   T.querySelectorAll("[data-ir]").forEach(b => b.onclick = () => irPara(b.dataset.ir));
   pintaCard();
   carregaVendas();
+  try{ extrasHome(); }catch(e){}
 }
 const espera = per => `<div class="atz esp"><i></i>Aguardando o 1º relatório de ${mesNome(per)}</div>`;
 const links = meta => `<div class="links"><button data-hist="1">${svg("hist")}Meses anteriores</button>${meta ? '<button data-meta="1">Ver meta</button>' : ""}</div>`;
@@ -472,7 +474,7 @@ function pintaCard(){
   ligaLinks(corpo);
   if (visivel){ animaNumero(document.getElementById("hV1"), VENDAS.geral); animaNumero(document.getElementById("hV2"), VENDAS.genericos); }
 }
-document.getElementById("hOlho").onclick = () => { visivel = !visivel; pintaCard(); };
+document.getElementById("hOlho").onclick = () => { visivel = !visivel; pintaCard(); try{ pintaDias(); }catch(e){} };
 async function carregaVendas(){
   try{
     if (perfil() === "admin"){ REDE = await rpc("vendas_rede", {p_token: SESSION.token}); }
@@ -1462,10 +1464,204 @@ setInterval(avChecar, 120000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(avChecar, 800); });
 window.FMP_AV = {checar: avChecar, rebase: () => { AV.vendasAt = undefined; }};
 
+/* ---------- v7: vendas dia a dia (colaborador) · lembretes do dia (administrador) ---------- */
+document.head.insertAdjacentHTML("beforeend", `<style id="diasCss">
+  .dcard{background:var(--card);border-radius:28px;padding:18px 20px;margin-top:12px;transition:background .45s}
+  .dcard .cab{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .dcard .cab span{font-size:14px;font-weight:600;color:var(--muted)}
+  .dcard .ln{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:10px}
+  .dcard .ln small{font-size:13px;color:var(--muted);font-weight:600}
+  .dcard .ln b{font-size:24px;font-weight:800;letter-spacing:-.4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .dcard .ln.hj b{font-size:18px;color:var(--ok)} body.escuro .dcard .ln.hj b{color:#4ADE80}
+  .dcard .vazio{font-size:13px;color:var(--muted);line-height:1.5;margin-top:8px}
+  .dcard .ver{margin-top:12px;border:0;background:var(--bg);color:var(--ink);border-radius:14px;padding:10px 14px;font-family:inherit;font-weight:700;font-size:13px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap;width:auto}
+  .dcard .ver svg{width:16px;height:16px}
+  #viewDias{max-width:560px;margin:0 auto;padding:0 16px calc(28px + var(--safe-bot));width:100%;box-sizing:border-box;min-width:0}
+  .barras{display:flex;align-items:flex-end;gap:4px;height:150px;padding:10px 2px 0;overflow-x:auto}
+  .barras .b{flex:1 0 14px;max-width:34px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px}
+  .barras .b i{display:block;width:100%;border-radius:6px 6px 3px 3px;background:var(--red);min-height:3px;transform-origin:bottom;animation:crescer .6s cubic-bezier(.2,.8,.2,1) both}
+  .barras .b.parcial i{background:repeating-linear-gradient(135deg,var(--red) 0 5px,#F26A6E 5px 10px)}
+  .barras .b small{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+  @keyframes crescer{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+  .dlist .it{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px 2px;border-top:1px solid var(--bg);font-size:14px}
+  .dlist .it:first-child{border-top:0}
+  .dlist .it span small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+  .dlist .it b{font-variant-numeric:tabular-nums;font-size:16px;white-space:nowrap}
+  .dlist .it.parcial b{color:var(--ok)} body.escuro .dlist .it.parcial b{color:#4ADE80}
+  /* lembretes */
+  .lemb{background:var(--card);border-radius:28px;padding:18px 18px 8px;margin-top:12px;transition:background .45s}
+  .lemb .cab{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .lemb .cab b{font-size:16px} .lemb .cab span{font-size:13px;font-weight:700;color:var(--muted)}
+  .lemb .prog{height:6px;border-radius:3px;background:var(--bg);margin:10px 0 4px;overflow:hidden}
+  .lemb .prog i{display:block;height:100%;background:#118A3E;border-radius:3px;transition:width .6s cubic-bezier(.2,.8,.2,1)}
+  .lt{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--bg)}
+  .lt:first-of-type{border-top:0}
+  .lt .ic{width:38px;height:38px;border-radius:19px;display:grid;place-items:center;flex:none;background:var(--bg);color:var(--muted)}
+  .lt .ic svg{width:19px;height:19px}
+  .lt.feito .ic{background:#E7F6EC;color:#118A3E} .lt.atrasado .ic{background:#FDECEC;color:var(--red)} .lt.agora .ic{background:#FFF4CC;color:#8A6400}
+  body.escuro .lt.feito .ic{background:#0F2A18;color:#4ADE80} body.escuro .lt.atrasado .ic{background:#3A1012;color:#FF6B70} body.escuro .lt.agora .ic{background:#3A3000;color:#FFE27A}
+  .lt .tx{flex:1;min-width:0} .lt .tx b{display:block;font-size:15px} .lt .tx small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+  .lt .sl{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+  .lt .sl button{border:1.5px solid #E3DED6;background:none;border-radius:12px;padding:6px 10px;font-family:inherit;font-size:12px;font-weight:700;color:var(--ink);cursor:pointer;display:flex;align-items:center;gap:5px}
+  body.escuro .lt .sl button{border-color:#3A3A40}
+  .lt .sl button.feito{background:#E7F6EC;border-color:#E7F6EC;color:#118A3E} body.escuro .lt .sl button.feito{background:#0F2A18;border-color:#0F2A18;color:#4ADE80}
+  .lt .sl button.atrasado{border-color:var(--red);color:var(--red)} body.escuro .lt .sl button.atrasado{color:#FF6B70;border-color:#FF6B70}
+  .lt .sl button.agora{border-color:#E0B000;background:#FFF4CC;color:#5A4300} body.escuro .lt .sl button.agora{background:#3A3000;color:#FFE27A;border-color:#8A6400}
+  .lt .sl button.depois{color:var(--muted)}
+  .lt .sl button:disabled{cursor:default}
+  .lt .sl button{white-space:nowrap;width:auto;min-height:0;line-height:1.2}
+  .lt .tk{width:34px;height:34px;border-radius:17px;border:2px solid #D5D1CA;background:var(--card);flex:none;display:grid;place-items:center;color:transparent;cursor:pointer;padding:0;margin-top:2px;transition:background .25s,border-color .25s,color .25s,transform .15s}
+  .lt .tk svg{width:18px;height:18px} .lt .tk:active{transform:scale(.9)}
+  .lt .tk.on{background:#118A3E;border-color:#118A3E;color:#fff}
+  .lt .tk.meio{border-color:#118A3E;color:#118A3E;font-size:11px;font-weight:800;font-family:inherit}
+  body.escuro .lt .tk{border-color:#4A4A50} body.escuro .lt .tk.on{background:#1F8A4C;border-color:#1F8A4C}
+  .lt .sl em{font-style:normal;font-weight:600;opacity:.75}
+  .lt .sl button svg{width:14px;height:14px;flex:none}
+</style>`);
+ICO.banco = '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>';
+ICO.preco = '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>';
+ICO.chevD = '<path d="M9 6l6 6-6 6"/>';
+ICO.check = '<path d="M5 12l5 5 9-10"/>';
+
+const dataBR = d => { const [a, m, dd] = String(d).slice(0, 10).split("-"); return dd + "/" + m; };
+const semanaBR = d => ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][new Date(String(d).slice(0, 10) + "T12:00:00").getDay()];
+const horaBR = t => new Date(t).toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit", timeZone: "America/Fortaleza"});
+
+/* ----- colaborador: card "Ontem você vendeu" + tela dia a dia ----- */
+let DIAS = null;
+const homeExtra = document.getElementById("hCard");
+homeExtra.insertAdjacentHTML("afterend", `<div id="hLemb"></div><div id="hDias"></div>`);
+async function carregaDias(){
+  const el = document.getElementById("hDias"); if (!el) return;
+  if (perfil() === "admin"){ el.innerHTML = ""; return; }
+  try{ DIAS = await rpc("vendas_diarias", {p_token: SESSION.token}); }catch(e){ DIAS = null; }
+  pintaDias();
+}
+function diasInfo(){
+  if (!DIAS || !DIAS.vinculado) return null;
+  const L = DIAS.dias || [], hoje = DIAS.hoje;
+  const parcial = L.find(x => x.ate === hoje) || null;
+  const fechados = L.filter(x => x.ate !== hoje && x.valor != null);
+  return {L, hoje, parcial, ultimo: fechados[fechados.length - 1] || null};
+}
+function pintaDias(){
+  const el = document.getElementById("hDias"); if (!el || atual !== "viewHome") return;
+  const I = diasInfo();
+  if (!I){ el.innerHTML = ""; return; }
+  const v = x => visivel ? brl(Number(x)) : OCULTO;
+  const rot = u => u.de === u.ate ? (u.ate === addDia(I.hoje, -1) ? `Ontem (${semanaBR(u.ate)}, ${dataBR(u.ate)})` : `${semanaBR(u.ate)}, ${dataBR(u.ate)}`) : `De ${dataBR(u.de)} a ${dataBR(u.ate)}`;
+  let h = `<div class="cab"><span>Minhas vendas por dia</span></div>`;
+  if (!I.ultimo && !(I.parcial && I.parcial.valor != null)){
+    h += `<div class="vazio">A venda de cada dia aparece aqui a partir das próximas atualizações do relatório. Todo dia, o app compara o acumulado de hoje com o de ontem.</div>`;
+  } else {
+    if (I.ultimo) h += `<div class="ln"><small>${esc(rot(I.ultimo))}</small><b>${v(I.ultimo.valor)}</b></div>`;
+    if (I.parcial && I.parcial.valor != null) h += `<div class="ln hj"><small>Hoje até ${esc(horaBR(I.parcial.em))}</small><b>${v(I.parcial.valor)}</b></div>`;
+    h += `<button class="ver" id="hDiasVer">Ver dia a dia ${svg("chevD")}</button>`;
+  }
+  el.innerHTML = `<div class="dcard">${h}</div>`;
+  const b = document.getElementById("hDiasVer"); if (b) b.onclick = () => irPara("dias");
+}
+function addDia(d, n){ const x = new Date(String(d).slice(0, 10) + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); }
+
+NOVAS.push("viewDias");
+document.querySelector(".app").insertAdjacentHTML("beforeend", `<main id="viewDias" class="hidden">
+  <div class="h-top"><button class="rbtn js-menu" aria-label="Abrir menu">${svg("menu")}</button><button class="rbtn" id="dOlho" aria-label="Mostrar valores">${svg("olho")}</button></div>
+  <div class="r-tit"><small id="dMes"></small><h1>Vendas dia a dia</h1><p id="dSub"></p></div>
+  <div class="cardv" id="dGraf"></div>
+  <div class="cardv dlist" id="dLista" style="margin-top:12px"></div>
+  <p style="margin:14px 8px 0;font-size:12px;color:var(--muted);line-height:1.5">O valor de cada dia é a diferença entre o acumulado do mês no fechamento do dia e o do dia anterior. Quando um dia fica sem atualização, ele aparece somado ao seguinte.</p>
+</main>`);
+let dVis = false;
+document.getElementById("dOlho").onclick = () => { dVis = !dVis; desenhaDiasTela(); };
+async function abreDias(){
+  show("viewDias"); dVis = visivel;
+  document.getElementById("dMes").textContent = mesAno(perAtual()).toUpperCase();
+  if (!DIAS) await carregaDias();
+  desenhaDiasTela();
+}
+function desenhaDiasTela(){
+  document.getElementById("dOlho").innerHTML = svg(dVis ? "olhoX" : "olho");
+  const I = diasInfo(), g = document.getElementById("dGraf"), l = document.getElementById("dLista");
+  const v = x => dVis ? brl(Number(x)) : OCULTO;
+  const L = I ? I.L.filter(x => x.valor != null) : [];
+  if (!L.length){
+    document.getElementById("dSub").textContent = "Ainda sem dias para comparar";
+    g.innerHTML = `<div class="vazio" style="font-size:14px;color:var(--muted);line-height:1.5">Assim que o relatório de vendas for atualizado nos próximos dias, cada dia aparece aqui com o quanto você vendeu.</div>`;
+    l.style.display = "none"; return;
+  }
+  l.style.display = "";
+  const tot = L.filter(x => x.ate !== I.hoje).reduce((a, x) => a + Number(x.valor), 0);
+  const fech = L.filter(x => x.ate !== I.hoje);
+  document.getElementById("dSub").textContent = fech.length ? `Média de ${dVis ? brl(tot / Math.max(1, fech.reduce((a, x) => a + diasEntre(x.de, x.ate), 0))) : OCULTO} por dia` : "Hoje em andamento";
+  const max = Math.max(...L.map(x => Number(x.valor)), 1);
+  g.innerHTML = `<div class="cab"><span style="font-size:14px;font-weight:600;color:var(--muted)">Quanto vendi em cada dia</span></div>
+    <div class="barras">${L.map((x, i) => `<div class="b ${x.ate === I.hoje ? "parcial" : ""}" title="${dataBR(x.ate)}"><i style="height:${Math.max(2, Number(x.valor) / max * 100)}%;animation-delay:${i * 40}ms"></i><small>${x.de === x.ate ? dataBR(x.ate).slice(0, 2) : dataBR(x.de).slice(0, 2) + "–" + dataBR(x.ate).slice(0, 2)}</small></div>`).join("")}</div>`;
+  l.innerHTML = L.slice().reverse().map(x => {
+    const hj = x.ate === I.hoje;
+    const nome = hj ? `Hoje · até ${horaBR(x.em)}` : x.de === x.ate ? `${semanaBR(x.ate)}, ${dataBR(x.ate)}` : `${dataBR(x.de)} a ${dataBR(x.ate)}`;
+    const sub = hj ? "em andamento" : x.de === x.ate ? "" : `${diasEntre(x.de, x.ate)} dias somados (sem atualização no meio)`;
+    return `<div class="it ${hj ? "parcial" : ""}"><span>${esc(nome)}${sub ? `<small>${esc(sub)}</small>` : ""}</span><b>${v(x.valor)}</b></div>`;
+  }).join("");
+}
+const diasEntre = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 864e5) + 1;
+
+/* ----- administrador: lembretes do dia ----- */
+let LEMB = null, lembTimer = null;
+const LEMB_IC = {pix: "pix", metas: "meta", precos: "preco", promo: "promo", banco: "banco"};
+async function carregaLemb(){
+  const el = document.getElementById("hLemb"); if (!el) return;
+  if (perfil() !== "admin"){ el.innerHTML = ""; return; }
+  try{ LEMB = await rpc("admin_lembretes", {p_token: SESSION.token}); }catch(e){ LEMB = null; }
+  pintaLemb();
+}
+function pintaLemb(){
+  const el = document.getElementById("hLemb"); if (!el || atual !== "viewHome") return;
+  if (!LEMB || !LEMB.ativo){ el.innerHTML = ""; return; }
+  const T = LEMB.tarefas, slots = T.flatMap(t => t.slots), feitos = slots.filter(s => s.estado === "feito").length;
+  const estadoT = t => t.slots.every(s => s.estado === "feito") ? "feito" : t.slots.some(s => s.estado === "atrasado") ? "atrasado" : t.slots.some(s => s.estado === "agora") ? "agora" : "";
+  const rotSlot = (t, s) => {
+    const org = s.origem === "auto" ? " <em>(app)</em>" : s.origem === "manual" ? " <em>(você)</em>" : "";
+    if (s.estado === "feito") return `${svg("check")}${t.semanal ? (t.id === "banco" ? s.hora : "Feito") : s.hora.replace(":00", "h")}${s.feito && !t.semanal ? " · " + horaBR(s.feito) : ""}${org}`;
+    if (t.semanal) return t.id === "banco" ? `${s.hora} da semana` : "Esta semana";
+    return s.hora.replace(":00", "h") + (s.estado === "atrasado" ? " · atrasado" : s.estado === "agora" ? " · agora" : "");
+  };
+  el.innerHTML = `<div class="lemb"><div class="cab"><b>Lembretes de hoje</b><span>${feitos} de ${slots.length}</span></div>
+    <div class="prog"><i style="width:${Math.round(feitos / Math.max(1, slots.length) * 100)}%"></i></div>
+    ${T.map(t => { const fe = t.slots.filter(s => s.estado === "feito").length, tot = t.slots.length;
+      return `<div class="lt ${estadoT(t)}"><div class="ic">${svg(LEMB_IC[t.id] || "doc")}</div><div class="tx"><b>${esc(t.titulo)}</b><small>${esc(t.freq)}${t.id === "banco" ? ` · ${Math.min(t.feitos, 2)} de 2 nesta semana` : ""}</small>
+      <div class="sl">${t.slots.map(s => `<button class="${s.estado}" data-t="${t.id}" data-s="${s.slot}" data-e="${s.estado}" data-m="${s.manual ? 1 : 0}">${rotSlot(t, s)}</button>`).join("")}</div></div>
+      <button class="tk ${fe === tot ? "on" : fe ? "meio" : ""}" data-tk="${t.id}" aria-label="${fe === tot ? "Feito" : "Marcar como feito"}">${fe === tot ? svg("check") : fe ? `${fe}/${tot}` : svg("check")}</button></div>`; }).join("")}
+    <p style="font-size:11px;color:var(--muted);margin:0 0 10px">(app) = o app identificou sozinho pela importação · (você) = marcado na bolinha</p>
+    ${LEMB.reta ? `<p style="font-size:12px;color:var(--muted);margin:2px 0 10px">Reta final do mês: metas 3x por dia.</p>` : ""}</div>`;
+  el.querySelectorAll(".tk").forEach(b => b.onclick = () => {
+    const t = LEMB.tarefas.find(x => x.id === b.dataset.tk); if (!t) return;
+    const pend = t.slots.find(s => s.estado !== "feito" && (s.estado === "atrasado" || s.estado === "agora")) || t.slots.find(s => s.estado !== "feito");
+    const alvo = pend ? el.querySelector(`.sl button[data-t="${t.id}"][data-s="${pend.slot}"]`)
+      : [...el.querySelectorAll(`.sl button[data-t="${t.id}"]`)].reverse().find(x => x.dataset.m === "1");
+    if (alvo) return alvo.click();
+    toast("Já foi identificado pelo app (importação feita hoje).");
+  });
+  el.querySelectorAll(".sl button").forEach(b => b.onclick = async () => {
+    const feito = b.dataset.e !== "feito";
+    if (!feito && b.dataset.m !== "1"){ toast("Esse foi identificado pelo app pela importação — não precisa marcar."); return; }
+    const vai = async () => {
+      b.disabled = true;
+      try{ LEMB = await rpc("admin_lembrete_feito", {p_token: SESSION.token, p_tarefa: b.dataset.t, p_slot: +b.dataset.s, p_feito: feito}); toast(feito ? "Marcado como feito." : "Lembrete desmarcado."); }
+      catch(e){ toast(msgErro(e)); }
+      pintaLemb();
+    };
+    if (feito) vai(); else confirmBox("Desmarcar este lembrete? (Os feitos automáticos, por importação, continuam marcados.)", vai, {yes: "Desmarcar"});
+  });
+}
+function extrasHome(){ carregaLemb(); carregaDias(); }
+clearInterval(lembTimer);
+lembTimer = setInterval(() => { if (!document.hidden && atual === "viewHome" && SESSION && SESSION.token) carregaLemb(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && atual === "viewHome" && SESSION && SESSION.token) extrasHome(); });
+
 /* ---------- ao entrar ---------- */
 const loginAnt = doLogin;
 doLogin = async function(e){ atendimento = false; VENDAS = null; REDE = null; return loginAnt(e); };
 if (document.getElementById("loginForm")) document.getElementById("loginForm").onsubmit = doLogin;
 if (SESSION && SESSION.token && document.getElementById("viewLogin").classList.contains("hidden")) show("viewHome");
-window.FMP_INICIO = { abreRanking, abreRede, abreMeta, irPara, abreHist, abrePromo, tbAdmin };
+window.FMP_INICIO = { abreRanking, abreRede, abreMeta, irPara, abreHist, abrePromo, tbAdmin, abreDias, carregaLemb };
 })();
