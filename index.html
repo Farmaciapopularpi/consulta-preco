@@ -961,6 +961,72 @@ const LINX_LINE = /^(.+?)\s+(\d{8,14})\s+((?:\d{1,3}\.)*\d+,\d{2})\s*(.*)$/;
 // Relatório do Linx "ALTERACAO NO PRECO DE VENDA": Data Hora | Barras | Produto | Preço Anterior | Preço Atual | Usuário
 const LINX_ALT_LINE = /^(\d{2}\/\d{2}\/\d{2,4})\s+(\d{2}:\d{2})\s+(\d{8,14})\s+(.+?)\s+((?:\d{1,3}\.)*\d+,\d{2})\s+((?:\d{1,3}\.)*\d+,\d{2})(?:\s+.*)?$/;
 
+/* .xls do Linx gerado pelo FortesReport (BIFF solto, sem contêiner OLE): lê o texto das linhas direto da tabela de textos (SST) */
+function xlsLinxLines(buf){
+  const u = new Uint8Array(buf), dv = new DataView(buf);
+  if (u.length > 8 && u[0] === 0xD0 && u[1] === 0xCF && u[2] === 0x11 && u[3] === 0xE0) return null;   // .xls normal: fica com o leitor de Excel
+  let pos = -1;
+  for (let i = 0; i < Math.min(u.length - 4, 65536); i++){ if (u[i] === 0x09 && u[i+1] === 0x08 && (u[i+2] === 0x10 || u[i+2] === 0x08) && u[i+3] === 0){ pos = i; break; } }
+  if (pos < 0) return null;
+  const recs = [];
+  while (pos + 4 <= u.length){ const t = dv.getUint16(pos, true), l = dv.getUint16(pos+2, true); recs.push([t, pos+4, l]); pos += 4 + l; }
+  const td16 = new TextDecoder("utf-16le"), td8 = new TextDecoder("windows-1252"), out = [];
+  for (let i = 0; i < recs.length; i++){
+    if (recs[i][0] !== 0x00FC) continue;
+    const parts = [recs[i]]; let j = i + 1;
+    while (j < recs.length && recs[j][0] === 0x003C) parts.push(recs[j++]);
+    let pi = 0, p = recs[i][1] + 8, end = recs[i][1] + recs[i][2];
+    const next = () => { pi++; if (pi >= parts.length) throw new Error("fim"); p = parts[pi][1]; end = p + parts[pi][2]; };
+    const n = dv.getUint32(recs[i][1] + 4, true);
+    try{
+      for (let s = 0; s < n; s++){
+        if (p >= end) next();
+        const cch = dv.getUint16(p, true), fl = u[p+2]; p += 3;
+        let rt = 0, sz = 0;
+        if (fl & 8){ rt = dv.getUint16(p, true); p += 2; }
+        if (fl & 4){ sz = dv.getUint32(p, true); p += 4; }
+        let wide = fl & 1, left = cch, txt = "";
+        while (left > 0){
+          if (p >= end){ next(); wide = u[p] & 1; p++; }
+          const bpc = wide ? 2 : 1, k = Math.min(left, Math.floor((end - p) / bpc));
+          txt += (wide ? td16 : td8).decode(u.subarray(p, p + k*bpc)); p += k*bpc; left -= k;
+        }
+        let skip = rt*4 + sz;
+        while (skip > 0){ if (p >= end) next(); const k = Math.min(skip, end - p); p += k; skip -= k; }
+        out.push(txt);
+      }
+    }catch(e){}
+    i = j - 1;
+  }
+  return out.length ? out : null;
+}
+/* relatório com várias filiais: o mesmo produto vem uma vez por loja. Junta num cadastro só e usa o preço que mais se repete */
+function linhasFiliais(lines){
+  const FIL = /\s{2,}(FARMACIA\s*\+\s*POPULAR.*|LOJA\s*\d+.*)$/i;
+  const por = new Map();
+  const limpas = [];
+  for (const ln of lines){
+    const m = ln.match(FIL);
+    const sem = m ? ln.slice(0, m.index) : ln;
+    limpas.push(sem);
+    const x = sem.trim().match(LINX_LINE);
+    if (x && m){
+      const k = normCode(x[2]); if (!k) continue;
+      if (!por.has(k)) por.set(k, {d:x[1].trim(), c:x[2], precos:[]});
+      por.get(k).precos.push({loja:m[1].replace(/.*LOJA\s*/i,"Loja ").trim(), p:parseMoney(x[3])});
+    }
+  }
+  const dif = [];
+  for (const [k, o] of por){
+    const cont = new Map(); o.precos.forEach(x => cont.set(x.p, (cont.get(x.p)||0) + 1));
+    if (cont.size > 1){
+      const usado = [...cont].sort((a,b) => b[1]-a[1] || a[0]-b[0])[0][0];
+      dif.push({k, c:o.c, d:o.d, usado, precos:o.precos});
+    }
+  }
+  return {limpas, dif, lojas:new Set([...por.values()].flatMap(o => o.precos.map(x => x.loja))).size, linhas:[...por.values()].reduce((a,o)=>a+o.precos.length,0)};
+}
+
 function linesToItems(lines){
   const items = {}; let total = 0;
   for (const ln of lines){
@@ -1063,8 +1129,9 @@ function reportHTML(r){
   return h;
 }
 
+let FIL_INFO = null, XLS_LINES = null;
 async function importFile(file){
-  const msg = $("importMsg");
+  const msg = $("importMsg"); FIL_INFO = null;
   msg.innerHTML = '<div class="msg">Lendo arquivo…</div>';
   try{
     const name = file.name.toLowerCase();
@@ -1081,6 +1148,12 @@ async function importFile(file){
       let text = new TextDecoder("utf-8").decode(buf);
       if (text.includes("�")) text = new TextDecoder("windows-1252").decode(buf);
       result = rowsToItems(parseCSV(text));
+    } else if (name.endsWith(".xls") && (XLS_LINES = xlsLinxLines(await file.arrayBuffer()))){
+      FIL_INFO = linhasFiliais(XLS_LINES);
+      result = linesToItems(FIL_INFO.limpas);
+      for (const x of FIL_INFO.dif){ const it = result.items[x.k]; if (it) it.p = x.usado; }
+      XLS_LINES = null;
+      if (!Object.keys(result.items).length) throw new Error("Não reconheci produtos nesse arquivo. Use o relatório do Linx com as colunas Descrição, Barras, Pco Venda e Fabric.");
     } else {
       if (!(await waitXLSX())) throw new Error("Não consegui carregar o leitor de Excel (sem internet?). Salve a planilha como CSV e tente de novo.");
       const wb = XLSX.read(await file.arrayBuffer(), {type:"array"});
@@ -1094,13 +1167,18 @@ async function importFile(file){
     const n = Object.keys(result.items).length;
     if (!n) throw new Error("Nenhum produto com código de barras foi encontrado no arquivo.");
     const mode = document.querySelector('input[name="impMode"]:checked').value;
+    const saem = mode === "base" ? Object.keys(DB.items).filter(k => !result.items[k]).length : 0;
     const report = applyImport(result.items, mode);
     DB.updatedAt = new Date().toISOString();
     DB.source = "local-import";
     saveLocal();
     renderAdmin(); renderMeta();
     const modeName = {promo:"lista de promoção", alter:"alteração de preços", base:"base geral"}[mode];
-    msg.innerHTML = `<div class="msg ok">✅ ${n.toLocaleString("pt-BR")} produtos lidos como <b>${modeName}</b>${result.skipped?` · ${result.skipped} linhas sem código ignoradas`:""}. A base agora tem ${Object.keys(DB.items).length.toLocaleString("pt-BR")} produtos. Toque em <b>Publicar base agora</b> para enviar aos colaboradores.</div>` + reportHTML(report);
+    msg.innerHTML = `<div class="msg ok">✅ ${n.toLocaleString("pt-BR")} produtos lidos como <b>${modeName}</b>${result.skipped?` · ${result.skipped} linhas sem código ignoradas`:""}. A base agora tem ${Object.keys(DB.items).length.toLocaleString("pt-BR")} produtos. Toque em <b>Publicar base agora</b> para enviar aos colaboradores.</div>`
+      + (FIL_INFO ? `<div class="msg">🏬 ${FIL_INFO.linhas.toLocaleString("pt-BR")} linhas de ${FIL_INFO.lojas} loja(s) juntadas em ${n.toLocaleString("pt-BR")} produtos, um cadastro por código de barras.${saem ? ` ${saem.toLocaleString("pt-BR")} produto(s) da base anterior não estão no relatório e saíram.` : ""}</div>`
+        + (FIL_INFO.dif.length ? `<div class="msg err">⚠️ ${FIL_INFO.dif.length} produto(s) com preço diferente entre as lojas (usei o preço que mais se repete):<br>${FIL_INFO.dif.slice(0,30).map(x => `${esc(x.d)} — ${x.precos.map(y => y.loja + ": " + fmt(y.p)).join(" · ")}`).join("<br>")}${FIL_INFO.dif.length > 30 ? "<br>…" : ""}</div>` : `<div class="msg ok">✅ Nenhum produto com preço diferente entre as lojas.</div>`)
+        : (saem && mode === "base" ? `<div class="msg">${saem.toLocaleString("pt-BR")} produto(s) da base anterior não estão no arquivo e saíram.</div>` : ""))
+      + reportHTML(report);
     const bc = $("btnCopyChg");
     if (bc) bc.onclick = async () => {
       const txt = "PRODUTO;CODIGO;PRECO ANTERIOR;PRECO NOVO\n" + report.changed.map(x => `${x.d};${x.c};${(x.old??0).toFixed(2).replace(".",",")};${x.now.toFixed(2).replace(".",",")}`).join("\n");
@@ -1975,6 +2053,6 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && sca
 loadDB();
 </script>
 <script src="comprovantes.js?v=2"></script>
-<script src="inicio.js?v=9"></script>
+<script src="inicio.js?v=10"></script>
 </body>
 </html>
