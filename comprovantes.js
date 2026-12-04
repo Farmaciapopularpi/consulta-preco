@@ -345,6 +345,10 @@ document.head.insertAdjacentHTML("beforeend", `<style>
 .cp-ckc{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:#118A3E;background:#E3F4E8;border-radius:999px;padding:5px 10px;align-self:center}
 .cp-ckc svg{width:14px;height:14px;flex:none}.cp-ckc{white-space:nowrap}
 tr.cp-feito td{background:#FAFDFB}
+.cp-conc{display:flex;flex-direction:column;gap:4px;margin-top:14px;padding:11px 13px;border-radius:14px;background:#F7F5F2;font-size:13px;color:#5B5B66}
+.cp-conc b{color:#1C1C22;font-size:14px}
+.cp-conc.ok{background:#F1F9F3;border:1.5px solid #CFE9D8}
+.cp-conc button{border:1.5px solid #E3DFD8;background:#fff;border-radius:999px;padding:3px 10px;margin:4px 4px 0 0;font-family:inherit;font-weight:700;font-size:12.5px;cursor:pointer}
 .cp-fins{display:grid;gap:8px}
 .cp-finbtn{display:flex;gap:12px;align-items:center;text-align:left;padding:13px 14px;border-radius:16px;border:2px solid #E3DFD8;background:#fff;cursor:pointer;font-family:inherit;color:inherit}
 .cp-finbtn .e{font-size:26px;line-height:1;flex:none;width:34px;text-align:center}
@@ -542,6 +546,7 @@ async function enviar(){
 }
 
 const ST_COR = s => !s ? "cp-mut" : (s === "OK" || /^OK · /.test(s)) ? "cp-ok" : /SEM PIX|DUPLIC|MENOR|MAIOR/.test(s) ? "cp-bad" : /FORA/.test(s) ? "cp-mut" : "cp-warn";
+const primeiroNomeCp = n => String(n || "").trim().split(/\s+/)[0];
 const ICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const ESC_ESCUDO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>';
 const PEND = s => !!s && !/^OK|^FORA/.test(s);
@@ -601,7 +606,29 @@ async function carregarMeus(){
 }
 
 /* ---------- gerente ---------- */
-let LISTA = [], ARQ = {}, RES = null, FILTRO = null, SOPEND = false; const ROWS = {};
+let LISTA = [], ARQ = {}, RES = null, FILTRO = null, SOPEND = false, RES_INFO = null, RECENTES = []; const ROWS = {};
+/* resultado da conciliação fica salvo no banco, por dia */
+function resParaSalvar(R){
+  const idx = new Map(R.cps.map((c, i) => [c, i]));
+  return JSON.parse(JSON.stringify({ data: R.data, s: R.s, bp: R.bp, rp: R.rp, cps: R.cps, LEIT: R.LEIT },
+    (k, v) => k === "comprovantes" && Array.isArray(v) ? v.map(c => idx.has(c) ? { __c: idx.get(c) } : c) : v));
+}
+function resDoBanco(o){
+  const R = o; R.s.forEach(q => q.comprovantes = (q.comprovantes || []).map(x => x && x.__c != null ? R.cps[x.__c] : x)); return R;
+}
+async function carregaConc(d){
+  try{
+    const r = await rpc("conc_obter", { p_token: SESSION.token, p_data: d }); RECENTES = (r && r.recentes) || [];
+    if (r && r.resultado){ RES = resDoBanco(r.resultado); RES_INFO = { por: r.feito_por, em: r.feito_em }; FILTRO = null; desenharRes(); return; }
+  }catch(e){ RECENTES = []; }
+  if (!RES || RES.data !== d){ RES = null; RES_INFO = null; }
+  if (!RES) semConc(d);
+}
+function semConc(d){
+  const outras = RECENTES.filter(x => x !== d).slice(0, 5);
+  $("cpaRes").innerHTML = `<div class="cp-conc"><b>Ainda não há conciliação do dia ${dBR(d)}.</b>${outras.length ? `<span>Conciliações salvas: ${outras.map(x => `<button type="button" data-cd="${x}">${dBR(x)}</button>`).join("")}</span>` : ""}</div>`;
+  $("cpaRes").querySelectorAll("[data-cd]").forEach(b => b.onclick = () => { $("cpaData").value = b.dataset.cd; carregarAdmin(); });
+}
 const ckBtn = c => `<button type="button" class="cp-ck ${c && c.conferido_em ? "on" : ""}" data-ck="${c ? c.id : ""}" aria-label="Conferido" title="${c && c.conferido_em ? "Conferido por " + esc(c.conferido_por || "") + " em " + dhBR(c.conferido_em) : "Marcar como conferido"}">${ICK}</button>`;
 async function conferir(id, onde){
   const alvos = [...new Set([ROWS[id], LISTA.find(x => x.id === id)].filter(Boolean))], c = alvos[0]; if (!c) return;
@@ -619,6 +646,7 @@ async function carregarAdmin(){
     const lojas = [...new Set(LISTA.map(c => c.loja))].sort(), at = $("cpaLoja").value;
     $("cpaLoja").innerHTML = '<option value="">Todas as lojas</option>' + lojas.map(l => `<option ${l === at ? "selected" : ""}>${esc(l)}</option>`).join("");
     desenharAdmin();
+    carregaConc(d);
   }catch(e){ if (!sessaoErro(e)) box.innerHTML = `<p>${esc(msgErro(e))}</p>`; }
 }
 function desenharAdmin(){
@@ -658,7 +686,11 @@ $("cpaCruzar").onclick = async () => {
         ...(c.editado && c.editado.length ? ["Colaborador alterou " + c.editado.join(", ") + " (lido: " + c.editado.map(k => k === "valor" ? money(c.lido && c.lido.valor) : (c.lido && c.lido[k])).join(", ") + ")"] : []),
         ...(c.lido && c.lido.situacao ? ["Comprovante parece " + c.lido.situacao] : []),
         ...(c.lido && c.lido.incompleto && c.lido.incompleto.length ? ["Comprovante incompleto (sem " + c.lido.incompleto.join(" e sem ") + "): conferir"] : []) ] }));
-    RES.cps = ENG.cruzarComprovantes(RES, cps); FILTRO = null; desenharRes();
+    RES.cps = ENG.cruzarComprovantes(RES, cps); FILTRO = null; RES_INFO = { por: SESSION.nome, em: new Date().toISOString(), agora: true }; desenharRes();
+    try{ await rpc("conc_salvar", { p_token: SESSION.token, p_data: RES.data, p_resultado: resParaSalvar(RES) }); RES_INFO.salvo = true; }
+    catch(e){ RES_INFO.erro = msgErro(e); }
+    if ($("cpaData").value !== RES.data){ const R = RES, I = RES_INFO; $("cpaData").value = R.data; await carregarAdmin(); RES = R; RES_INFO = I; }
+    desenharRes();
     try{ await rpc("comp_salvar_status", { p_token: SESSION.token, p_itens: RES.cps.map(c => ({ id: c.id, status: c.status, obs: c.obs.join(". ") })) }); }catch(e){ toast("Cruzamento feito, mas não consegui salvar a situação: " + msgErro(e)); }
   }catch(e){ console.error(e); toast("Erro ao cruzar: " + e.message); }
 };
@@ -674,7 +706,8 @@ function desenharRes(){
   RES.soltos = soltos;
   const vtxt = c => c.vendas.map(i => `${s[i].loja} · ${s[i].lanc} · ${ENG.hm(s[i].min)} · ${money(s[i].valor)}`).join(" + ");
   const prob = s.filter(q => !q.status.startsWith("OK"));
-  $("cpaRes").innerHTML = `<h3 style="margin:16px 0 4px">Dia ${dBR(RES.data)}: ${cps.length} comprovantes</h3>
+  const info = RES_INFO ? `<div class="cp-conc ok"><b>Conciliação de ${dBR(RES.data)}</b><span>${RES_INFO.agora ? "Feita agora" : "Feita em " + dhBR(RES_INFO.em)}${RES_INFO.por ? " por " + esc(primeiroNomeCp(RES_INFO.por)) : ""}${RES_INFO.erro ? " · <b style='color:var(--red)'>não consegui salvar: " + esc(RES_INFO.erro) + "</b>" : RES_INFO.agora && !RES_INFO.salvo ? " · salvando…" : " · fica salva aqui"}. Para refazer, anexe os 3 arquivos de novo.</span></div>` : "";
+  $("cpaRes").innerHTML = info + `<h3 style="margin:16px 0 4px">Dia ${dBR(RES.data)}: ${cps.length} comprovantes</h3>
     <div class="cp-sum">${["venda", "baixa", "recarga"].map(f => `<div><span>${FIN[f][0]} ${FIN_CURTO[f]} (${tot(f).length})</span><b>${money(sumF(f))}</b></div>`).join("")}</div>
     <div class="cp-tiles">${ord.filter(k => cnt[k]).map(k => `<button class="cp-tile ${FILTRO === k ? "on" : ""}" data-f="${k}"><b>${cnt[k]}</b><span>${k}</span></button>`).join("")}</div>
     ${cps.length ? `<div class="cp-tw"><table><thead><tr><th title="Conferido">✓</th><th>Situação</th><th>Colaborador</th><th>Hora</th><th class="cp-n">Valor</th><th>PIX no banco</th><th>Venda</th><th>Observação</th><th></th></tr></thead><tbody>${lista.map(c => `<tr class="${ROWS[c.id] && ROWS[c.id].conferido_em ? "cp-feito" : ""}"><td>${ROWS[c.id] ? ckBtn(ROWS[c.id]) : ""}</td>
