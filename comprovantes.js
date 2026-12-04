@@ -203,7 +203,9 @@ function cruzarComprovantes(res, cps) {
     if (src === 'I' && c.pagador) { const np = nomeParecido(c.pagador, x.nome); cost += np >= 0.5 ? -4 : 6; }
     if (src === 'I' && c.cpf) { const a = digits(c.cpf), b = digits(x.doc); if (a.length >= 3 && b.length >= 3) cost += (b.includes(a.slice(3, 9)) || a.includes(b.slice(3, 9))) ? -3 : 4; }
     if (src === 'R' && c.loja && x.loja !== c.loja) cost += 15;
-    if (c.lanc) { const vi = s.findIndex(q => String(q.lanc) === String(c.lanc)); if (vi >= 0 && x.vendas.includes(vi)) cost -= 10; }
+    if (c.finalidade && c.finalidade !== 'venda') { if (x.vendas.length) cost += 25; }  // baixa/recarga: prefere PIX que não é de venda
+    else { if (!x.vendas.length) cost += 3;
+      if (c.lanc) { const vi = s.findIndex(q => String(q.lanc) === String(c.lanc)); if (vi >= 0 && x.vendas.includes(vi)) cost -= 10; } }
     return cost; }));
   const n = cand.length;
   if (n) {
@@ -217,10 +219,16 @@ function cruzarComprovantes(res, cps) {
       c.status = 'SEM PIX NO BANCO';
       const quase = bp.filter(x => Math.abs(x.valor - c.valor) <= 1 && x.valor !== c.valor).length + rp.filter(x => Math.abs(x.v - c.valor) <= 1 && x.v !== c.valor).length;
       c.obs.push(quase ? 'Nenhum PIX com esse valor exato no extrato (há PIX com valor parecido: conferir leitura)' : 'Nenhum PIX com esse valor no extrato Itaú nem na Rede');
-      if (c.lanc && lancIdx.has(String(c.lanc))) c.vendas = [lancIdx.get(String(c.lanc))];
+      if (c.lanc && lancIdx.has(String(c.lanc)) && (!c.finalidade || c.finalidade === 'venda')) c.vendas = [lancIdx.get(String(c.lanc))];
       return; }
     const x = c.pix.src === 'I' ? bp[c.pix.j] : rp[c.pix.j];
     c.pixInfo = c.pix.src === 'I' ? { fonte: 'Itaú', nome: x.nome, doc: x.doc, hora: '~' + hm(x.est), linha: x.linha, valor: x.valor } : { fonte: 'Rede ' + x.loja, nome: 'Maquininha ' + x.maq, doc: '', hora: hms(x.min), linha: x.linha, valor: x.v };
+    if (c.finalidade && c.finalidade !== 'venda') {
+      const nomeF = c.finalidade === 'baixa' ? 'BAIXA EM CONTA' : 'RECARGA';
+      if (c.finalidade === 'baixa' && c.cliente) c.obs.unshift('Cliente: ' + c.cliente);
+      if (x.vendas.length) { c.status = 'CONFERIR: PIX LIGADO A VENDA'; c.obs.push(`Enviado como ${nomeF.toLowerCase()}, mas este PIX bate com a venda ${x.vendas.map(i => s[i].lanc).join(' + ')} do LinksBig`); }
+      else c.status = 'OK · ' + nomeF;
+      return; }
     let vs = x.vendas.slice();
     if (c.lanc && lancIdx.has(String(c.lanc))) { const vi = lancIdx.get(String(c.lanc)); if (!vs.includes(vi)) { c.obs.push(`Nº de venda informado (${c.lanc}) não é a venda ligada a este PIX`); vs = [vi]; } }
     else if (c.lanc) c.obs.push(`Nº de venda informado (${c.lanc}) não existe no relatório do LinksBig`);
@@ -331,6 +339,19 @@ document.head.insertAdjacentHTML("beforeend", `<style>
 .cp-chk{display:flex;gap:10px;align-items:center;padding:12px;border-radius:14px;border:1.5px solid #CFE9D8;background:#F1F9F3;margin-top:12px;font-weight:700;color:#2F5A3D;cursor:pointer}
 .cp-chk input{width:22px;height:22px;accent-color:#118A3E;flex:none}
 .cp-chk small{display:block;font-weight:500;color:#5C7A66;font-size:12px}
+.cp-fins{display:grid;gap:8px}
+.cp-finbtn{display:flex;gap:12px;align-items:center;text-align:left;padding:13px 14px;border-radius:16px;border:2px solid #E3DFD8;background:#fff;cursor:pointer;font-family:inherit;color:inherit}
+.cp-finbtn .e{font-size:26px;line-height:1;flex:none;width:34px;text-align:center}
+.cp-finbtn b{display:block;font-size:15.5px}
+.cp-finbtn small{display:block;color:var(--muted);font-size:12.5px;margin-top:1px}
+.cp-finbtn.on{border-color:var(--red);background:#FFF5F5}
+.cp-fin{background:#F0ECE6;color:#4A4A55;font-weight:700;white-space:normal;border-radius:10px;max-width:220px}
+.cp-fin-baixa{background:#E8EEFC;color:#2847A0}
+.cp-fin-recarga{background:#F3E8FC;color:#6B2BA0}
+button.cp-fin,span.cp-fin[data-trocar]{cursor:pointer}
+.cp-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.cp-sum div{border-radius:12px;padding:8px 10px;background:#F7F5F2}
+.cp-sum b{display:block;font-size:16px}.cp-sum span{font-size:11.5px;color:var(--muted)}
 .cp-f textarea{width:100%;padding:10px;border-radius:10px;border:1.5px solid #E3DFD8;font-size:15px;font-family:inherit;min-height:64px;resize:vertical}
 </style>`);
 
@@ -438,8 +459,10 @@ let R = null; // rascunho
 $("cpFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) escolher(f); };
 async function escolher(file){
   const buf = await file.arrayBuffer();
-  R = { file, hash: await sha(buf), tipo: file.type === "application/pdf" ? "pdf" : "imagem", lendo: true, lido: {}, c: { data: hojeISO() }, aviso: "" };
+  R = { file, hash: await sha(buf), tipo: file.type === "application/pdf" ? "pdf" : "imagem", lendo: true, lido: {}, c: { data: hojeISO() }, aviso: "", fin: null };
   desenharRasc();
+  const meu = R;
+  escolherFinalidade(null, "").then(f => { if (R !== meu) return; if (!f){ R = null; desenharRasc(); return; } R.fin = f.finalidade; R.cliente = f.cliente; if (!R.lendo) desenharRasc(); });
   try{
     let canvas, texto = "";
     if (R.tipo === "pdf"){
@@ -477,25 +500,27 @@ function desenharRasc(){
   const box = $("cpRasc"); if (!R){ box.innerHTML = ""; return; }
   const img = R.prev ? `<img src="${R.prev}" alt="">` : "";
   if (R.lendo){ box.innerHTML = `<div class="cp-prev">${img}<p style="margin:0"><span class="cp-spin"></span> Lendo valor, data e hora… (na primeira vez demora um pouco mais)</p></div>`; return; }
+  if (!R.fin){ box.innerHTML = `<div class="cp-prev">${img}<p style="margin:0">Escolha para que foi o PIX.</p></div>`; return; }
   const c = R.c, v = k => esc(c[k] ?? "");
-  box.innerHTML = `<div class="cp-prev">${img}<div class="cp-f">
+  box.innerHTML = `<div style="margin:12px 0 -4px">${chipFin(R.fin, R.cliente, 'data-trocar="1" role="button" title="Trocar"')}<small style="color:var(--muted);display:block;margin-top:3px">Errou o tipo? Toque na etiqueta para trocar.</small></div><div class="cp-prev">${img}<div class="cp-f">
     <label>Valor (R$) *<input id="cpV" inputmode="decimal" value="${c.valor != null ? String(c.valor).replace(".", ",") : ""}"></label>
     <label>Hora *<input id="cpH" type="time" step="1" value="${v("hora")}"></label>
     <label>Data *<input id="cpD" type="date" value="${v("data")}"></label>
     <label>Atendimento<select id="cpA"><option>BALCÃO</option><option>ENTREGA / ONLINE</option></select></label>
-    <label class="w">Nº da venda no LinksBig (se souber)<input id="cpL" inputmode="numeric" value="${v("lanc")}"></label>
+    ${R.fin === "venda" ? `<label class="w">Nº da venda no LinksBig (se souber)<input id="cpL" inputmode="numeric" value="${v("lanc")}"></label>` : ""}
     <label class="w">Quem pagou<input id="cpP" value="${v("pagador")}"></label>
   </div></div>
   <div class="cp-msg ${R.aviso ? "" : "ok"}">${esc(R.aviso || "Lido pelo app (" + R.fonte + "). Confira antes de enviar.")}</div>
   <div class="row"><button class="bigbtn btn-ghost" id="cpCancel" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="cpEnviar" style="font-size:15px;padding:12px">Enviar</button></div><div id="cpEnvMsg"></div>`;
   $("cpCancel").onclick = () => { R = null; desenharRasc(); };
+  box.querySelector("[data-trocar]").onclick = async () => { const f = await escolherFinalidade(R.fin, R.cliente, "Trocar tipo do PIX"); if (f && R){ R.fin = f.finalidade; R.cliente = f.cliente; desenharRasc(); } };
   $("cpEnviar").onclick = enviar;
 }
 
 async function enviar(){
   const msg = $("cpEnvMsg"), valor = parseMoney($("cpV").value), hora = $("cpH").value, data = $("cpD").value;
   if (!valor || valor <= 0 || !hora || !data){ msg.innerHTML = '<div class="cp-msg">Preencha valor, data e hora.</div>'; return; }
-  const c = { valor, hora: hora.length === 5 ? hora + ":00" : hora, data, lanc: $("cpL").value.replace(/\D/g, ""), pagador: $("cpP").value.trim(), atendimento: $("cpA").value, e2e: R.c.e2e || "" };
+  const c = { valor, hora: hora.length === 5 ? hora + ":00" : hora, data, lanc: $("cpL") ? $("cpL").value.replace(/\D/g, "") : "", finalidade: R.fin, cliente: R.cliente || "", pagador: $("cpP").value.trim(), atendimento: $("cpA").value, e2e: R.c.e2e || "" };
   const editado = [];
   if (R.lido.valor != null && Math.abs(R.lido.valor - valor) > 0.005) editado.push("valor");
   if (R.lido.hora && R.lido.hora.slice(0, 5) !== c.hora.slice(0, 5)) editado.push("hora");
@@ -505,19 +530,43 @@ async function enviar(){
     const r = await rpc("comp_enviar", { p_token: SESSION.token, p_imagem: R.foto ? await b64(R.foto) : null,
       p_dados: { ...c, hash: R.hash, tipo_arquivo: R.tipo, lido_por: R.fonte || "manual", lido: R.lido, editado, texto: R.texto || "" } });
     R = null; desenharRasc();
-    $("cpRasc").innerHTML = `<div class="cp-msg ok">✅ Comprovante de ${money(valor)} enviado.${r && r.duplicado ? " Atenção: este arquivo já tinha sido enviado antes." : ""}</div>`;
+    $("cpRasc").innerHTML = `<div class="cp-msg ok">✅ Comprovante de ${money(valor)} enviado (${FIN_CURTO[c.finalidade]}).${r && r.duplicado ? " Atenção: este arquivo já tinha sido enviado antes." : ""}</div>`;
     carregarMeus();
   }catch(e){ if (sessaoErro(e)) return; $("cpEnviar").disabled = false; msg.innerHTML = `<div class="cp-msg">Não consegui enviar: ${esc(msgErro(e))}</div>`; }
 }
 
-const ST_COR = s => !s ? "cp-mut" : s === "OK" ? "cp-ok" : /SEM PIX|DUPLIC|MENOR|MAIOR/.test(s) ? "cp-bad" : /FORA/.test(s) ? "cp-mut" : "cp-warn";
+const ST_COR = s => !s ? "cp-mut" : (s === "OK" || /^OK · /.test(s)) ? "cp-ok" : /SEM PIX|DUPLIC|MENOR|MAIOR/.test(s) ? "cp-bad" : /FORA/.test(s) ? "cp-mut" : "cp-warn";
 const ICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const ESC_ESCUDO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>';
 const PEND = s => !!s && !/^OK|^FORA/.test(s);
+const FIN = { venda: ["🛒", "Venda de produtos"], baixa: ["📒", "Baixa em conta de cliente"], recarga: ["📱", "Recarga via PIX"] };
+const FIN_CURTO = { venda: "Venda", baixa: "Baixa em conta", recarga: "Recarga" };
+const chipFin = (f, cli, attr) => `<span class="cp-chip cp-fin cp-fin-${f || "venda"}" ${attr || ""}>${FIN[f || "venda"][0]} ${FIN_CURTO[f || "venda"]}${cli ? " · " + esc(cli) : ""}</span>`;
+/* pop-up de escolha da finalidade (obrigatório) */
+function escolherFinalidade(atual, cliAtual, titulo){
+  return new Promise(res => {
+    const ov = document.createElement("div"); ov.className = "overlay";
+    ov.innerHTML = `<div class="sheet" role="dialog" aria-label="Finalidade do PIX">
+      <h3 style="margin:0 0 4px;font-size:19px">${titulo || "Este PIX foi para quê?"}</h3>
+      <p style="margin:0 0 12px;color:var(--muted);font-size:13.5px">Escolha certo para não misturar na conferência.</p>
+      <div class="cp-fins">${Object.keys(FIN).map(k => `<button type="button" class="cp-finbtn ${k === atual ? "on" : ""}" data-fin="${k}"><span class="e">${FIN[k][0]}</span><span><b>${FIN[k][1]}</b><small>${k === "venda" ? "Produto vendido no caixa (aparece no LinksBig)" : k === "baixa" ? "Cliente pagando conta a prazo" : "Recarga de celular paga no PIX"}</small></span></button>`).join("")}</div>
+      <div id="finCli" class="cp-f" style="display:${atual === "baixa" ? "grid" : "none"};margin-top:12px"><label class="w">Nome do cliente da conta *<input id="finCliIn" value="${esc(cliAtual || "")}" placeholder="Como está no cadastro do Linx" autocomplete="off"></label></div>
+      <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="finNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="finOk" style="font-size:15px;padding:12px" ${atual ? "" : "disabled"}>Continuar</button></div>
+    </div>`;
+    document.body.appendChild(ov);
+    let sel = atual || null; const q = x => ov.querySelector(x);
+    ov.querySelectorAll("[data-fin]").forEach(b => b.onclick = () => { sel = b.dataset.fin; ov.querySelectorAll("[data-fin]").forEach(o => o.classList.toggle("on", o === b));
+      q("#finCli").style.display = sel === "baixa" ? "grid" : "none"; q("#finOk").disabled = false; if (sel === "baixa") q("#finCliIn").focus(); });
+    q("#finNo").onclick = () => { ov.remove(); res(null); };
+    q("#finOk").onclick = () => { const cli = q("#finCliIn").value.trim();
+      if (sel === "baixa" && cli.length < 3){ toast("Informe o nome do cliente da conta."); q("#finCliIn").focus(); return; }
+      ov.remove(); res({ finalidade: sel, cliente: sel === "baixa" ? cli : "" }); };
+  });
+}
 const chipRev = () => `<span class="cp-chip cp-rev">${ICK}Revisado pelo gerente</span>`;
 const dhBR = t => { if (!t) return ""; const d = new Date(t); return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); };
-const CAMPO = { valor: "Valor", data: "Data", hora: "Hora", lanc: "Nº da venda", pagador: "Pagador" };
-const corTxt = (cor, atual) => Object.keys(cor || {}).map(k => `${CAMPO[k] || k}: <s>${esc(k === "valor" ? money(+cor[k]) : k === "data" ? dBR(cor[k]) : k === "hora" ? String(cor[k] || "").slice(0, 5) : cor[k])}</s> → ${esc(k === "valor" ? money(+atual[k]) : k === "data" ? dBR(atual[k]) : k === "hora" ? String(atual[k] || "").slice(0, 5) : atual[k])}`).join("<br>");
+const CAMPO = { valor: "Valor", data: "Data", hora: "Hora", lanc: "Nº da venda", pagador: "Pagador", finalidade: "Tipo", cliente: "Cliente" };
+const corTxt = (cor, atual) => Object.keys(cor || {}).map(k => `${CAMPO[k] || k}: <s>${esc(k === "valor" ? money(+cor[k]) : k === "data" ? dBR(cor[k]) : k === "hora" ? String(cor[k] || "").slice(0, 5) : k === "finalidade" ? FIN_CURTO[cor[k]] || cor[k] : cor[k])}</s> → ${esc(k === "valor" ? money(+atual[k]) : k === "data" ? dBR(atual[k]) : k === "hora" ? String(atual[k] || "").slice(0, 5) : k === "finalidade" ? FIN_CURTO[atual[k]] || atual[k] : atual[k])}`).join("<br>");
 async function verImagem(id){
   const z = document.createElement("div"); z.className = "cp-zoom"; z.innerHTML = '<span class="cp-spin"></span>'; z.onclick = () => z.remove(); document.body.appendChild(z);
   try{ const r = await rpc("comp_imagem", { p_token: SESSION.token, p_id: id }); z.innerHTML = r ? `<img src="data:image/jpeg;base64,${r}" alt="Comprovante">` : '<p style="color:#fff">Foto não disponível. As fotos ficam guardadas por 60 dias; os dados do comprovante continuam salvos.</p>'; }
@@ -533,9 +582,13 @@ async function carregarMeus(){
     box.innerHTML = (nRev || nPend ? `<div class="cp-banner">${ESC_ESCUDO}<div>${nRev ? `O gerente revisou <b>${nRev} comprovante${nRev > 1 ? "s" : ""}</b> seu${nRev > 1 ? "s" : ""}.` : ""}${nPend ? ` ${nPend} pendência${nPend > 1 ? "s" : ""} em análise.` : ""}</div></div>` : "") +
       l.map(c => `<div class="cp-item" style="align-items:flex-start"><button class="cp-th" data-img="${c.id}" aria-label="Ver comprovante">🧾</button><div class="g"><span class="v">${money(c.valor)}</span>
       <small>${dBR(c.data)} ${esc(String(c.hora).slice(0, 5))}${c.pagador ? " · " + esc(c.pagador) : ""}${c.lanc ? " · venda " + esc(c.lanc) : ""}</small>
+      <div style="margin-top:5px">${chipFin(c.finalidade, c.cliente, c.revisado_em ? "" : `data-fin-id="${c.id}" role="button" title="Trocar tipo"`)}</div>
       ${c.revisado_em ? `<div style="margin-top:6px">${chipRev()}</div><div class="cp-revinfo">${PEND(c.status) ? `Pendência resolvida: <s>${esc(c.status)}</s><br>` : ""}${c.correcao && Object.keys(c.correcao).length ? corTxt(c.correcao, c) + "<br>" : ""}${c.nota_gerente ? `<b>Gerente:</b> ${esc(c.nota_gerente)}<br>` : ""}<span style="color:var(--muted)">Revisado em ${dhBR(c.revisado_em)}</span></div>` : ""}</div>
       ${c.revisado_em ? "" : c.status ? `<span class="cp-chip ${ST_COR(c.status)}">${esc(c.status)}</span>` : `<button class="mini" data-del="${c.id}">Excluir</button>`}</div>`).join("");
     box.querySelectorAll("[data-img]").forEach(b => b.onclick = () => verImagem(+b.dataset.img));
+    box.querySelectorAll("[data-fin-id]").forEach(b => b.onclick = async () => { const c = l.find(x => x.id === +b.dataset.finId);
+      const f = await escolherFinalidade(c.finalidade || "venda", c.cliente, "Trocar tipo do PIX"); if (!f) return;
+      try{ await rpc("comp_finalidade", { p_token: SESSION.token, p_id: c.id, p_finalidade: f.finalidade, p_cliente: f.cliente }); toast("Tipo alterado."); carregarMeus(); }catch(e){ toast(msgErro(e)); } });
     box.querySelectorAll("[data-del]").forEach(b => b.onclick = () => confirmBox("Excluir este comprovante?", async () => {
       try{ await rpc("comp_excluir", { p_token: SESSION.token, p_id: +b.dataset.del }); carregarMeus(); }catch(e){ toast(msgErro(e)); } }));
   }catch(e){ if (!sessaoErro(e)) box.innerHTML = `<p>${esc(msgErro(e))}</p>`; }
@@ -559,8 +612,8 @@ function desenharAdmin(){
   const nP = l0.filter(c => PEND(c.status) && !c.revisado_em).length, nR = l0.filter(c => c.revisado_em).length, l = SOPEND ? l0.filter(c => PEND(c.status) && !c.revisado_em) : l0;
   $("cpaLista").innerHTML = `<p style="margin:8px 0 0">${l0.length} comprovantes · ${money(l0.reduce((t, c) => t + +c.valor, 0))}</p>
     <div class="cp-fil"><button type="button" data-sp="0" class="${SOPEND ? "" : "on"}">Todos</button><button type="button" data-sp="1" class="${SOPEND ? "on" : ""}">Pendências abertas (${nP})</button>${nR ? `<span class="cp-chip cp-rev" style="align-self:center">${ICK}${nR} revisado${nR > 1 ? "s" : ""}</span>` : ""}</div>
-    ${l.length ? `<div class="cp-tw"><table><thead><tr><th></th><th>Hora</th><th class="cp-n">Valor</th><th>Colaborador</th><th>Pagador</th><th>Venda</th><th>Situação</th></tr></thead><tbody>` +
-    l.map(c => `<tr><td><button class="cp-th" data-img="${c.id}">🧾</button><br><button type="button" class="cp-btnrev ${c.revisado_em ? "on" : ""}" data-rev="${c.id}" style="margin-top:6px">${c.revisado_em ? "Editar" : "Revisar"}</button></td><td>${esc(String(c.hora).slice(0, 5))}</td><td class="cp-n">${money(+c.valor)}</td><td>${esc(c.colaborador)}<br><small style="color:var(--muted)">${esc(c.loja)}</small></td><td>${esc(c.pagador || "")}</td><td>${esc(c.lanc || "")}</td>
+    ${l.length ? `<div class="cp-tw"><table><thead><tr><th></th><th>Hora</th><th class="cp-n">Valor</th><th>Colaborador</th><th>Pagador</th><th>Situação</th></tr></thead><tbody>` +
+    l.map(c => `<tr><td><button class="cp-th" data-img="${c.id}">🧾</button><br><button type="button" class="cp-btnrev ${c.revisado_em ? "on" : ""}" data-rev="${c.id}" style="margin-top:6px">${c.revisado_em ? "Editar" : "Revisar"}</button></td><td>${esc(String(c.hora).slice(0, 5))}</td><td class="cp-n">${money(+c.valor)}</td><td>${esc(c.colaborador)}<br><small style="color:var(--muted)">${esc(c.loja)}</small><div style="margin-top:4px">${chipFin(c.finalidade, c.cliente)}</div></td><td>${esc(c.pagador || "")}${c.lanc ? `<br><small style="color:var(--muted)">venda ${esc(c.lanc)}</small>` : ""}</td>
       <td>${c.status ? `<span class="cp-chip ${ST_COR(c.status)}">${esc(c.status)}</span>` : ""}${c.revisado_em ? " " + chipRev() : ""}${c.nota_gerente ? `<br><small style="color:var(--muted)">${esc(c.nota_gerente)}</small>` : ""}${c.lido_por === "manual" ? ' <span class="cp-chip cp-warn">digitado</span>' : (c.editado && c.editado.length ? ` <span class="cp-chip cp-warn">alterou ${esc(c.editado.join(", "))}</span>` : "")}${c.lido && c.lido.incompleto && c.lido.incompleto.length ? ' <span class="cp-chip cp-warn">incompleto</span>' : ""}</td></tr>`).join("") + "</tbody></table></div>" : "<p>Nenhuma pendência aberta. 👏</p>"}`;
   $("cpaLista").querySelectorAll("[data-img]").forEach(b => b.onclick = () => verImagem(+b.dataset.img));
   $("cpaLista").querySelectorAll("[data-sp]").forEach(b => b.onclick = () => { SOPEND = b.dataset.sp === "1"; desenharAdmin(); });
@@ -583,7 +636,7 @@ $("cpaCruzar").onclick = async () => {
     RES = ENG.conciliar({ sis: ARQ.sistema.rows, itau: ARQ.itau.rows, rede: ARQ.rede.rows });
     const cps = (await rpc("comp_listar", { p_token: SESSION.token, p_inicio: RES.data, p_fim: RES.data }) || []).map(c => (ROWS[c.id] = c, {
       id: c.id, vendedorNome: c.colaborador, loja: lojaRel(c.loja), lojaApp: c.loja, valor: +c.valor, data: String(c.data).slice(0, 10), hora: String(c.hora).slice(0, 8),
-      pagador: c.pagador, e2e: c.e2e, lanc: c.lanc, hash: c.hash, criadoEm: Date.parse(c.criado_em) || 0, recebedorDoc: c.lido && c.lido.recebedorDoc,
+      pagador: c.pagador, e2e: c.e2e, lanc: c.lanc, hash: c.hash, finalidade: c.finalidade || "venda", cliente: c.cliente, criadoEm: Date.parse(c.criado_em) || 0, recebedorDoc: c.lido && c.lido.recebedorDoc,
       alertas: [ ...(c.lido_por === "manual" ? ["Valores digitados pelo colaborador (sem leitura automática)"] : []),
         ...(c.editado && c.editado.length ? ["Colaborador alterou " + c.editado.join(", ") + " (lido: " + c.editado.map(k => k === "valor" ? money(c.lido && c.lido.valor) : (c.lido && c.lido[k])).join(", ") + ")"] : []),
         ...(c.lido && c.lido.situacao ? ["Comprovante parece " + c.lido.situacao] : []),
@@ -594,15 +647,25 @@ $("cpaCruzar").onclick = async () => {
 };
 function desenharRes(){
   const s = RES.s, cps = RES.cps, cnt = {}; cps.forEach(c => cnt[c.status] = (cnt[c.status] || 0) + 1);
-  const ord = ["OK", "OK COM OBSERVAÇÃO", "SEM PIX NO BANCO", "DUPLICADO", "VALOR MENOR QUE A VENDA", "VALOR MAIOR QUE A VENDA", "PIX SEM VENDA NO SISTEMA", "FORA DO DIA IMPORTADO"];
-  const lista = cps.filter(c => !FILTRO || c.status === FILTRO).sort((a, b) => (ord.indexOf(b.status) > 1) - (ord.indexOf(a.status) > 1) || a.hora.localeCompare(b.hora));
+  const ord = ["OK", "OK · BAIXA EM CONTA", "OK · RECARGA", "OK COM OBSERVAÇÃO", "SEM PIX NO BANCO", "DUPLICADO", "VALOR MENOR QUE A VENDA", "VALOR MAIOR QUE A VENDA", "PIX SEM VENDA NO SISTEMA", "CONFERIR: PIX LIGADO A VENDA", "FORA DO DIA IMPORTADO"];
+  const lista = cps.filter(c => !FILTRO || c.status === FILTRO).sort((a, b) => PEND(b.status) - PEND(a.status) || a.hora.localeCompare(b.hora));
+  const tot = f => cps.filter(c => (c.finalidade || "venda") === f && c.status !== "DUPLICADO"), sumF = f => tot(f).reduce((t, c) => t + c.valor, 0);
+  const usados = new Set(cps.filter(c => c.pix).map(c => c.pix.src + c.pix.j));
+  const soltos = RES.bp.map((x, j) => ({ src: "I", j, fonte: "Itaú", hora: "~" + ENG.hm(x.est), nome: x.nome, valor: x.valor, vendas: x.vendas }))
+    .concat(RES.rp.map((x, j) => ({ src: "R", j, fonte: "Rede " + x.loja, hora: ENG.hm(x.min), nome: "Maquininha " + x.maq, valor: x.v, vendas: x.vendas })))
+    .filter(x => !x.vendas.length && !usados.has(x.src + x.j) && x.valor > 0);
+  RES.soltos = soltos;
   const vtxt = c => c.vendas.map(i => `${s[i].loja} · ${s[i].lanc} · ${ENG.hm(s[i].min)} · ${money(s[i].valor)}`).join(" + ");
   const prob = s.filter(q => !q.status.startsWith("OK"));
   $("cpaRes").innerHTML = `<h3 style="margin:16px 0 4px">Dia ${dBR(RES.data)}: ${cps.length} comprovantes</h3>
+    <div class="cp-sum">${["venda", "baixa", "recarga"].map(f => `<div><span>${FIN[f][0]} ${FIN_CURTO[f]} (${tot(f).length})</span><b>${money(sumF(f))}</b></div>`).join("")}</div>
     <div class="cp-tiles">${ord.filter(k => cnt[k]).map(k => `<button class="cp-tile ${FILTRO === k ? "on" : ""}" data-f="${k}"><b>${cnt[k]}</b><span>${k}</span></button>`).join("")}</div>
     ${cps.length ? `<div class="cp-tw"><table><thead><tr><th>Situação</th><th>Colaborador</th><th>Hora</th><th class="cp-n">Valor</th><th>PIX no banco</th><th>Venda</th><th>Observação</th><th></th></tr></thead><tbody>${lista.map(c => `<tr>
-      <td><span class="cp-chip ${ST_COR(c.status)}">${esc(c.status)}</span></td><td>${esc(c.vendedorNome)}<br><small style="color:var(--muted)">${esc(c.lojaApp || c.loja)}</small></td><td>${esc(c.hora.slice(0, 5))}</td><td class="cp-n">${money(c.valor)}</td>
+      <td><span class="cp-chip ${ST_COR(c.status)}">${esc(c.status)}</span></td><td>${esc(c.vendedorNome)}<br><small style="color:var(--muted)">${esc(c.lojaApp || c.loja)}</small></td><td>${esc(c.hora.slice(0, 5))}</td><td class="cp-n">${money(c.valor)}<br>${chipFin(c.finalidade, c.cliente)}</td>
       <td>${c.pixInfo ? esc(c.pixInfo.fonte + " " + c.pixInfo.hora) + "<br>" + esc(c.pixInfo.nome) : "—"}</td><td>${esc(vtxt(c)) || "—"}</td><td>${esc(c.obs.join(". "))}${ROWS[c.id] && ROWS[c.id].revisado_em ? "<br>" + chipRev() : ""}</td><td><button type="button" class="cp-btnrev ${ROWS[c.id] && ROWS[c.id].revisado_em ? "on" : ""}" data-rev="${c.id}">${ROWS[c.id] && ROWS[c.id].revisado_em ? "Editar" : "Revisar"}</button></td></tr>`).join("")}</tbody></table></div>` : "<p>Nenhum comprovante enviado para esse dia.</p>"}
+    <h3 style="margin:16px 0 4px">PIX no banco sem venda e sem comprovante: ${soltos.length}${soltos.length ? " · " + money(soltos.reduce((t, x) => t + x.valor, 0)) : ""}</h3>
+    <p>Normalmente é baixa em conta ou recarga que ninguém anexou.</p>
+    ${soltos.length ? `<div class="cp-tw"><table><thead><tr><th>Banco</th><th>Hora</th><th>Pagador</th><th class="cp-n">Valor</th></tr></thead><tbody>${soltos.sort((a, b) => a.hora.replace("~", "").localeCompare(b.hora.replace("~", ""))).map(x => `<tr><td>${esc(x.fonte)}</td><td>${esc(x.hora)}</td><td>${esc(x.nome || "")}</td><td class="cp-n">${money(x.valor)}</td></tr>`).join("")}</tbody></table></div>` : ""}
     <h3 style="margin:16px 0 4px">Vendas PIX que precisam de atenção: ${prob.length}</h3>
     <p>${s.length} vendas PIX (${money(s.reduce((t, q) => t + q.valor, 0))}). ${s.filter(q => q.valor > 0 && !q.comprovantes.length).length} sem comprovante anexado.</p>
     <div class="cp-tw"><table><thead><tr><th>Loja</th><th>Hora</th><th>Venda</th><th class="cp-n">Valor</th><th>Situação no banco</th><th>Comprovante</th></tr></thead><tbody>${prob.sort((a, b) => a.loja.localeCompare(b.loja) || a.min - b.min).map(q => `<tr>
@@ -625,6 +688,8 @@ function revisar(id){
       <label>Nº da venda<input id="rvLanc" inputmode="numeric" value="${esc(c.lanc || "")}"></label>
       <label>Data<input id="rvData" type="date" value="${esc(String(c.data).slice(0, 10))}"></label>
       <label>Hora<input id="rvHora" type="time" value="${esc(h5)}"></label>
+      <label>Tipo do PIX<select id="rvFin">${Object.keys(FIN).map(k => `<option value="${k}" ${k === (c.finalidade || "venda") ? "selected" : ""}>${FIN[k][0]} ${FIN_CURTO[k]}</option>`).join("")}</select></label>
+      <label id="rvCliL" style="display:${c.finalidade === "baixa" ? "flex" : "none"}">Cliente da conta<input id="rvCli" value="${esc(c.cliente || "")}"></label>
       <label class="w">Pagador<input id="rvPag" value="${esc(c.pagador || "")}"></label>
       <label class="w">Recado para o colaborador (opcional)<textarea id="rvNota" maxlength="300" placeholder="Ex.: PIX localizado no extrato da Rede, tudo certo.">${esc(c.nota_gerente || "")}</textarea></label>
     </div>
@@ -634,6 +699,7 @@ function revisar(id){
   document.body.appendChild(ov);
   ov.onclick = e => { if (e.target === ov) ov.remove(); };
   ov.querySelector("#rvNo").onclick = () => ov.remove();
+  ov.querySelector("#rvFin").onchange = e => { ov.querySelector("#rvCliL").style.display = e.target.value === "baixa" ? "flex" : "none"; };
   ov.querySelector("#rvSim").onclick = async () => {
     const q = s => ov.querySelector(s).value.trim(), v = parseFloat(q("#rvValor").replace(/\./g, "").replace(",", "."));
     if (!(v > 0)) { toast("Valor inválido."); return; }
@@ -643,6 +709,10 @@ function revisar(id){
     if (novo.data && novo.data !== String(c.data).slice(0, 10)) dados.data = novo.data;
     if (novo.hora && novo.hora !== h5) dados.hora = novo.hora;
     if (novo.pagador !== (c.pagador || "")) dados.pagador = novo.pagador;
+    const fin = q("#rvFin"), cli = fin === "baixa" ? q("#rvCli") : "";
+    if (fin === "baixa" && cli.length < 3) { toast("Informe o nome do cliente da conta."); return; }
+    if (fin !== (c.finalidade || "venda")) dados.finalidade = fin;
+    if (cli !== (c.cliente || "")) dados.cliente = cli;
     const b = ov.querySelector("#rvSim"); b.disabled = true; b.innerHTML = '<span class="cp-spin"></span>';
     try{
       const r = await rpc("comp_revisar", { p_token: SESSION.token, p_id: id, p_revisado: ov.querySelector("#rvOk").checked, p_nota: q("#rvNota"), p_dados: dados });
@@ -654,9 +724,10 @@ function revisar(id){
 }
 function excel(){
   const s = RES.s, wb = XLSX.utils.book_new(), add = (n, r) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(r), n);
-  add("Comprovantes", [["Situação", "Colaborador", "Loja", "Data", "Hora", "Valor", "Pagador", "ID transação", "PIX encontrado", "Hora do PIX", "Pagador no banco", "Linha extrato", "Venda(s)", "Observação"],
-    ...RES.cps.map(c => [c.status, c.vendedorNome, c.lojaApp || c.loja, dBR(c.data), c.hora, c.valor, c.pagador, c.e2e, c.pixInfo ? c.pixInfo.fonte : "", c.pixInfo ? c.pixInfo.hora : "", c.pixInfo ? c.pixInfo.nome : "", c.pixInfo ? c.pixInfo.linha : "", c.vendas.map(i => s[i].lanc).join(" + "), c.obs.join(". ")])]);
+  add("Comprovantes", [["Situação", "Tipo", "Cliente (baixa)", "Colaborador", "Loja", "Data", "Hora", "Valor", "Pagador", "ID transação", "PIX encontrado", "Hora do PIX", "Pagador no banco", "Linha extrato", "Venda(s)", "Observação"],
+    ...RES.cps.map(c => [c.status, FIN_CURTO[c.finalidade || "venda"], c.cliente || "", c.vendedorNome, c.lojaApp || c.loja, dBR(c.data), c.hora, c.valor, c.pagador, c.e2e, c.pixInfo ? c.pixInfo.fonte : "", c.pixInfo ? c.pixInfo.hora : "", c.pixInfo ? c.pixInfo.nome : "", c.pixInfo ? c.pixInfo.linha : "", c.vendas.map(i => s[i].lanc).join(" + "), c.obs.join(". ")])]);
   add("Vendas PIX", [["Loja", "Hora", "Nº venda", "Tipo", "Valor", "Situação no banco", "Diferença", "Comprovante"], ...s.map(q => [q.loja, ENG.hms(q.min), q.lanc, q.tipo, q.valor, q.status, q.dif, q.comprovantes.map(c => c.vendedorNome + " " + money(c.valor) + " " + c.status).join("; ")])]);
+  add("PIX sem venda e comprov.", [["Banco", "Hora", "Pagador", "Valor"], ...(RES.soltos || []).map(x => [x.fonte, x.hora, x.nome, x.valor])]);
   add("Conferência de leitura", [["Arquivo", "Loja", "O que foi lido", "Qtd", "Valor lido", "Esperado", "Situação"], ...RES.LEIT]);
   const out = XLSX.write(wb, { type: "array", bookType: "xlsx" });
   downloadBlob(out, `Comprovantes_${dBR(RES.data).replace(/\//g, "-")}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
