@@ -339,6 +339,12 @@ document.head.insertAdjacentHTML("beforeend", `<style>
 .cp-chk{display:flex;gap:10px;align-items:center;padding:12px;border-radius:14px;border:1.5px solid #CFE9D8;background:#F1F9F3;margin-top:12px;font-weight:700;color:#2F5A3D;cursor:pointer}
 .cp-chk input{width:22px;height:22px;accent-color:#118A3E;flex:none}
 .cp-chk small{display:block;font-weight:500;color:#5C7A66;font-size:12px}
+.cp-ck{width:30px;height:30px;border-radius:50%;border:2px solid #CFCAC2;background:#fff;display:grid;place-items:center;cursor:pointer;padding:0;color:transparent;transition:all .15s;flex:none}
+.cp-ck svg{width:16px;height:16px}
+.cp-ck.on{background:#118A3E;border-color:#118A3E;color:#fff}
+.cp-ckc{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:#118A3E;background:#E3F4E8;border-radius:999px;padding:5px 10px;align-self:center}
+.cp-ckc svg{width:14px;height:14px;flex:none}.cp-ckc{white-space:nowrap}
+tr.cp-feito td{background:#FAFDFB}
 .cp-fins{display:grid;gap:8px}
 .cp-finbtn{display:flex;gap:12px;align-items:center;text-align:left;padding:13px 14px;border-radius:16px;border:2px solid #E3DFD8;background:#fff;cursor:pointer;font-family:inherit;color:inherit}
 .cp-finbtn .e{font-size:26px;line-height:1;flex:none;width:34px;text-align:center}
@@ -596,6 +602,15 @@ async function carregarMeus(){
 
 /* ---------- gerente ---------- */
 let LISTA = [], ARQ = {}, RES = null, FILTRO = null, SOPEND = false; const ROWS = {};
+const ckBtn = c => `<button type="button" class="cp-ck ${c && c.conferido_em ? "on" : ""}" data-ck="${c ? c.id : ""}" aria-label="Conferido" title="${c && c.conferido_em ? "Conferido por " + esc(c.conferido_por || "") + " em " + dhBR(c.conferido_em) : "Marcar como conferido"}">${ICK}</button>`;
+async function conferir(id, onde){
+  const alvos = [...new Set([ROWS[id], LISTA.find(x => x.id === id)].filter(Boolean))], c = alvos[0]; if (!c) return;
+  const novo = !c.conferido_em, ant = { conferido_em: c.conferido_em, conferido_por: c.conferido_por };
+  const poe = o => { alvos.forEach(x => Object.assign(x, o)); desenharAdmin(); if (RES) desenharRes(); };
+  poe({ conferido_em: novo ? new Date().toISOString() : null, conferido_por: novo ? (SESSION.nome || "") : null });
+  try{ const r = await rpc("comp_conferir", { p_token: SESSION.token, p_id: id, p_ok: novo }); poe({ conferido_em: r.conferido_em, conferido_por: r.conferido_por }); }
+  catch(e){ poe(ant); toast(msgErro(e)); }
+}
 async function carregarAdmin(){
   const box = $("cpaLista"); box.innerHTML = '<p><span class="cp-spin"></span> Carregando…</p>';
   try{
@@ -609,14 +624,16 @@ async function carregarAdmin(){
 function desenharAdmin(){
   const loja = $("cpaLoja").value, l0 = LISTA.filter(c => !loja || c.loja === loja);
   if (!l0.length){ $("cpaLista").innerHTML = "<p>Nenhum comprovante neste dia.</p>"; return; }
-  const nP = l0.filter(c => PEND(c.status) && !c.revisado_em).length, nR = l0.filter(c => c.revisado_em).length, l = SOPEND ? l0.filter(c => PEND(c.status) && !c.revisado_em) : l0;
+  const nP = l0.filter(c => PEND(c.status) && !c.revisado_em).length, nR = l0.filter(c => c.revisado_em).length, nC = l0.filter(c => c.conferido_em).length;
+  const l = SOPEND === "c" ? l0.filter(c => !c.conferido_em) : SOPEND ? l0.filter(c => PEND(c.status) && !c.revisado_em) : l0;
   $("cpaLista").innerHTML = `<p style="margin:8px 0 0">${l0.length} comprovantes · ${money(l0.reduce((t, c) => t + +c.valor, 0))}</p>
-    <div class="cp-fil"><button type="button" data-sp="0" class="${SOPEND ? "" : "on"}">Todos</button><button type="button" data-sp="1" class="${SOPEND ? "on" : ""}">Pendências abertas (${nP})</button>${nR ? `<span class="cp-chip cp-rev" style="align-self:center">${ICK}${nR} revisado${nR > 1 ? "s" : ""}</span>` : ""}</div>
-    ${l.length ? `<div class="cp-tw"><table><thead><tr><th></th><th>Hora</th><th class="cp-n">Valor</th><th>Colaborador</th><th>Pagador</th><th>Situação</th></tr></thead><tbody>` +
-    l.map(c => `<tr><td><button class="cp-th" data-img="${c.id}">🧾</button><br><button type="button" class="cp-btnrev ${c.revisado_em ? "on" : ""}" data-rev="${c.id}" style="margin-top:6px">${c.revisado_em ? "Editar" : "Revisar"}</button></td><td>${esc(String(c.hora).slice(0, 5))}</td><td class="cp-n">${money(+c.valor)}</td><td>${esc(c.colaborador)}<br><small style="color:var(--muted)">${esc(c.loja)}</small><div style="margin-top:4px">${chipFin(c.finalidade, c.cliente)}</div></td><td>${esc(c.pagador || "")}${c.lanc ? `<br><small style="color:var(--muted)">venda ${esc(c.lanc)}</small>` : ""}</td>
-      <td>${c.status ? `<span class="cp-chip ${ST_COR(c.status)}">${esc(c.status)}</span>` : ""}${c.revisado_em ? " " + chipRev() : ""}${c.nota_gerente ? `<br><small style="color:var(--muted)">${esc(c.nota_gerente)}</small>` : ""}${c.lido_por === "manual" ? ' <span class="cp-chip cp-warn">digitado</span>' : (c.editado && c.editado.length ? ` <span class="cp-chip cp-warn">alterou ${esc(c.editado.join(", "))}</span>` : "")}${c.lido && c.lido.incompleto && c.lido.incompleto.length ? ' <span class="cp-chip cp-warn">incompleto</span>' : ""}</td></tr>`).join("") + "</tbody></table></div>" : "<p>Nenhuma pendência aberta. 👏</p>"}`;
+    <div class="cp-fil"><button type="button" data-sp="0" class="${SOPEND ? "" : "on"}">Todos</button><button type="button" data-sp="c" class="${SOPEND === "c" ? "on" : ""}">A conferir (${l0.length - nC})</button><button type="button" data-sp="1" class="${SOPEND === true ? "on" : ""}">Pendências abertas (${nP})</button><span class="cp-ckc">${ICK}${nC} de ${l0.length} conferidos</span>${nR ? `<span class="cp-chip cp-rev" style="align-self:center">${ICK}${nR} revisado${nR > 1 ? "s" : ""}</span>` : ""}</div>
+    ${l.length ? `<div class="cp-tw"><table><thead><tr><th title="Conferido">✓</th><th></th><th>Hora</th><th class="cp-n">Valor</th><th>Colaborador</th><th>Pagador</th><th>Situação</th></tr></thead><tbody>` +
+    l.map(c => `<tr class="${c.conferido_em ? "cp-feito" : ""}"><td>${ckBtn(c)}</td><td><button class="cp-th" data-img="${c.id}">🧾</button><br><button type="button" class="cp-btnrev ${c.revisado_em ? "on" : ""}" data-rev="${c.id}" style="margin-top:6px">${c.revisado_em ? "Editar" : "Revisar"}</button></td><td>${esc(String(c.hora).slice(0, 5))}</td><td class="cp-n">${money(+c.valor)}</td><td>${esc(c.colaborador)}<br><small style="color:var(--muted)">${esc(c.loja)}</small><div style="margin-top:4px">${chipFin(c.finalidade, c.cliente)}</div></td><td>${esc(c.pagador || "")}${c.lanc ? `<br><small style="color:var(--muted)">venda ${esc(c.lanc)}</small>` : ""}</td>
+      <td>${c.status ? `<span class="cp-chip ${ST_COR(c.status)}">${esc(c.status)}</span>` : ""}${c.revisado_em ? " " + chipRev() : ""}${c.nota_gerente ? `<br><small style="color:var(--muted)">${esc(c.nota_gerente)}</small>` : ""}${c.lido_por === "manual" ? ' <span class="cp-chip cp-warn">digitado</span>' : (c.editado && c.editado.length ? ` <span class="cp-chip cp-warn">alterou ${esc(c.editado.join(", "))}</span>` : "")}${c.lido && c.lido.incompleto && c.lido.incompleto.length ? ' <span class="cp-chip cp-warn">incompleto</span>' : ""}</td></tr>`).join("") + "</tbody></table></div>" : `<p>${SOPEND === "c" ? "Tudo conferido. 👏" : "Nenhuma pendência aberta. 👏"}</p>`}`;
   $("cpaLista").querySelectorAll("[data-img]").forEach(b => b.onclick = () => verImagem(+b.dataset.img));
-  $("cpaLista").querySelectorAll("[data-sp]").forEach(b => b.onclick = () => { SOPEND = b.dataset.sp === "1"; desenharAdmin(); });
+  $("cpaLista").querySelectorAll("[data-sp]").forEach(b => b.onclick = () => { SOPEND = b.dataset.sp === "1" ? true : b.dataset.sp === "c" ? "c" : false; desenharAdmin(); });
+  $("cpaLista").querySelectorAll("[data-ck]").forEach(b => b.onclick = () => conferir(+b.dataset.ck));
   $("cpaLista").querySelectorAll("[data-rev]").forEach(b => b.onclick = () => revisar(+b.dataset.rev));
 }
 
@@ -660,7 +677,7 @@ function desenharRes(){
   $("cpaRes").innerHTML = `<h3 style="margin:16px 0 4px">Dia ${dBR(RES.data)}: ${cps.length} comprovantes</h3>
     <div class="cp-sum">${["venda", "baixa", "recarga"].map(f => `<div><span>${FIN[f][0]} ${FIN_CURTO[f]} (${tot(f).length})</span><b>${money(sumF(f))}</b></div>`).join("")}</div>
     <div class="cp-tiles">${ord.filter(k => cnt[k]).map(k => `<button class="cp-tile ${FILTRO === k ? "on" : ""}" data-f="${k}"><b>${cnt[k]}</b><span>${k}</span></button>`).join("")}</div>
-    ${cps.length ? `<div class="cp-tw"><table><thead><tr><th>Situação</th><th>Colaborador</th><th>Hora</th><th class="cp-n">Valor</th><th>PIX no banco</th><th>Venda</th><th>Observação</th><th></th></tr></thead><tbody>${lista.map(c => `<tr>
+    ${cps.length ? `<div class="cp-tw"><table><thead><tr><th title="Conferido">✓</th><th>Situação</th><th>Colaborador</th><th>Hora</th><th class="cp-n">Valor</th><th>PIX no banco</th><th>Venda</th><th>Observação</th><th></th></tr></thead><tbody>${lista.map(c => `<tr class="${ROWS[c.id] && ROWS[c.id].conferido_em ? "cp-feito" : ""}"><td>${ROWS[c.id] ? ckBtn(ROWS[c.id]) : ""}</td>
       <td><span class="cp-chip ${ST_COR(c.status)}">${esc(c.status)}</span></td><td>${esc(c.vendedorNome)}<br><small style="color:var(--muted)">${esc(c.lojaApp || c.loja)}</small></td><td>${esc(c.hora.slice(0, 5))}</td><td class="cp-n">${money(c.valor)}<br>${chipFin(c.finalidade, c.cliente)}</td>
       <td>${c.pixInfo ? esc(c.pixInfo.fonte + " " + c.pixInfo.hora) + "<br>" + esc(c.pixInfo.nome) : "—"}</td><td>${esc(vtxt(c)) || "—"}</td><td>${esc(c.obs.join(". "))}${ROWS[c.id] && ROWS[c.id].revisado_em ? "<br>" + chipRev() : ""}</td><td><button type="button" class="cp-btnrev ${ROWS[c.id] && ROWS[c.id].revisado_em ? "on" : ""}" data-rev="${c.id}">${ROWS[c.id] && ROWS[c.id].revisado_em ? "Editar" : "Revisar"}</button></td></tr>`).join("")}</tbody></table></div>` : "<p>Nenhum comprovante enviado para esse dia.</p>"}
     <h3 style="margin:16px 0 4px">PIX no banco sem venda e sem comprovante: ${soltos.length}${soltos.length ? " · " + money(soltos.reduce((t, x) => t + x.valor, 0)) : ""}</h3>
@@ -674,6 +691,7 @@ function desenharRes(){
     <div class="row"><button class="bigbtn btn-ghost" id="cpaExcel" style="font-size:15px;padding:12px">Baixar Excel</button></div>`;
   $("cpaRes").querySelectorAll("[data-f]").forEach(b => b.onclick = () => { FILTRO = FILTRO === b.dataset.f ? null : b.dataset.f; desenharRes(); });
   $("cpaRes").querySelectorAll("[data-rev]").forEach(b => b.onclick = () => revisar(+b.dataset.rev));
+  $("cpaRes").querySelectorAll("[data-ck]").forEach(b => b.onclick = () => conferir(+b.dataset.ck));
   $("cpaExcel").onclick = excel;
 }
 function revisar(id){
