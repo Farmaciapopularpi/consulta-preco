@@ -353,6 +353,7 @@ function irPara(dest){
     else if (dest === "hist") abreHist();
     else if (dest === "promo"){ atendimento = true; abrePromo(); }
     else if (dest === "dias") abreDias();
+    else if (dest === "comb") abreComb();
     else if (dest === "painel") openAdmin();
     else if (dest === "senha") trocarSenha();
     else if (dest === "sair") confirmBox("Sair do app neste aparelho?", () => doLogout());
@@ -366,13 +367,13 @@ function itensMenu(){
   if (p !== "admin") I.push(["meta","meta","Minha meta"],["dias","hist","Vendas dia a dia"]);
   I.push(["hist","hist","Meses anteriores"]);
   if (p === "gerente") I.push(["rank","ranking","Ranking da loja"]);
-  if (p === "admin") I.push(["#","","GESTÃO"],["rede","rede","Visão da rede"],["rank","ranking","Rankings das lojas"],["painel","engr","Preços e usuários"]);
+  if (p === "admin") I.push(["#","","GESTÃO"],["rede","rede","Visão da rede"],["rank","ranking","Rankings das lojas"],["comb","bomba","Combustível"],["painel","engr","Preços e usuários"]);
   I.push(["#","","CONTA"],["tema", "lua", ""],["senha","chave","Trocar minha senha"],["sair","sair","Sair"]);
   return I;
 }
 function desenhaGaveta(){
   const nav = document.getElementById("gvNav");
-  const marcado = {viewHome:"home",viewScan:"scan",viewCesta:"cesta",viewComp:"comp",viewRank:"rank",viewRede:"rede",viewHist:"hist",viewAdmin:"painel",viewPromo:"promo",viewDias:"dias"}[atual] || "";
+  const marcado = {viewHome:"home",viewScan:"scan",viewCesta:"cesta",viewComp:"comp",viewRank:"rank",viewRede:"rede",viewHist:"hist",viewAdmin:"painel",viewPromo:"promo",viewDias:"dias",viewComb:"comb"}[atual] || "";
   nav.innerHTML = `<div class="quem"><div class="avatar">${esc(iniciais(SESSION && SESSION.nome))}</div><div><b>${esc(primeiroNome(SESSION && SESSION.nome))}</b><span>${esc(nomePerfil(perfil()).toUpperCase())} · ${esc(((SESSION && SESSION.loja) || "").toUpperCase())}</span></div></div>` +
     itensMenu().map(([d, ic, t]) => d === "#" ? `<div class="grupo">${t}</div>` :
       d === "tema" ? `<button class="it" data-tema="1"><span class="js-tema-ic">${svg(document.body.classList.contains("escuro") ? "sol" : "lua")}</span><span id="gvTemaTxt">${document.body.classList.contains("escuro") ? "Tema claro" : "Tema escuro"}</span></button>` :
@@ -706,7 +707,7 @@ function montaPainel(){
   const nav = document.createElement("nav"); nav.className = "adm-nav";
   nav.innerHTML = `<span class="tit">PAINEL DO ADMINISTRADOR</span>` +
     SECOES.map(([k, ic, t]) => `<button data-s="${k}">${svg(ic)}${t}</button>`).join("") +
-    `<span class="sep"></span><button data-ir2="comp">${svg("pix")}Comprovantes PIX</button><button data-ir2="rede">${svg("rede")}Vendas da rede</button><button data-ir2="home">${svg("casa")}Voltar ao início</button>`;
+    `<span class="sep"></span><button data-ir2="comp">${svg("pix")}Comprovantes PIX</button><button data-ir2="rede">${svg("rede")}Vendas da rede</button><button data-ir2="comb">${svg("bomba")}Combustível</button><button data-ir2="home">${svg("casa")}Voltar ao início</button>`;
   v.prepend(nav); v.appendChild(corpo);
   nav.querySelectorAll("[data-s]").forEach(b => b.onclick = () => mostraSecao(b.dataset.s));
   const arq = document.getElementById("imArq"), drop = document.getElementById("imDrop");
@@ -721,6 +722,7 @@ function montaPainel(){
   tbd.addEventListener("drop", e => { e.preventDefault(); tbd.classList.remove("sobre"); if (e.dataTransfer.files.length) tbArquivos(e.dataTransfer.files, document.getElementById("tbPrev")); });
   nav.querySelector('[data-ir2="comp"]').onclick = () => { const b = document.getElementById("cpAbrirAdmin"); if (b) b.click(); else irPara("comp"); };
   nav.querySelector('[data-ir2="rede"]').onclick = () => irPara("rede");
+  nav.querySelector('[data-ir2="comb"]').onclick = () => irPara("comb");
   nav.querySelector('[data-ir2="home"]').onclick = () => irPara("home");
 }
 function mostraSecao(k){
@@ -1653,15 +1655,211 @@ function pintaLemb(){
     if (feito) vai(); else confirmBox("Desmarcar este lembrete? (Os feitos automáticos, por importação, continuam marcados.)", vai, {yes: "Desmarcar"});
   });
 }
-function extrasHome(){ carregaLemb(); carregaDias(); }
+function extrasHome(){ carregaLemb(); carregaDias(); carregaCombHome(); }
 clearInterval(lembTimer);
 lembTimer = setInterval(() => { if (!document.hidden && atual === "viewHome" && SESSION && SESSION.token) carregaLemb(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && atual === "viewHome" && SESSION && SESSION.token) extrasHome(); });
+
+/* ---------- combustível dos automóveis (só administradores) ---------- */
+document.head.insertAdjacentHTML("beforeend", `<style id="combCss">
+  #viewComb{max-width:560px;margin:0 auto;padding:0 16px calc(28px + var(--safe-bot));width:100%;box-sizing:border-box;min-width:0}
+  .cb-mes{display:flex;align-items:center;gap:8px}
+  .cb-mes button{border:0;background:var(--card);width:30px;height:30px;border-radius:15px;display:grid;place-items:center;color:var(--ink);cursor:pointer}
+  .cb-mes button svg{width:16px;height:16px} .cb-mes button:disabled{opacity:.35}
+  .cb-add{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border:0;border-radius:22px;background:var(--red);color:#fff;font-family:inherit;font-size:17px;font-weight:800;padding:17px;cursor:pointer;box-shadow:0 6px 18px rgba(200,16,26,.25)}
+  .cb-add svg{width:24px;height:24px}
+  .cb-sem{display:block;margin:8px auto 0;border:0;background:none;color:var(--muted);font-family:inherit;font-size:13px;text-decoration:underline;cursor:pointer}
+  .cb-v{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--bg)}
+  .cb-v:first-of-type{border-top:0}
+  .cb-v .ic{width:42px;height:42px;border-radius:21px;background:var(--bg);display:grid;place-items:center;flex:none;color:var(--ink)}
+  .cb-v .ic svg{width:22px;height:22px}
+  .cb-v .g{flex:1;min-width:0} .cb-v .g b{font-size:15px} .cb-v .g small{display:block;font-size:12px;color:var(--muted);margin-top:1px}
+  .cb-v .bar{height:6px;border-radius:3px;background:var(--bg);margin-top:6px;overflow:hidden}
+  .cb-v .bar i{display:block;height:100%;background:var(--red);border-radius:3px;transform-origin:left;animation:cbBar .6s cubic-bezier(.2,.8,.2,1) both}
+  @keyframes cbBar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+  .cb-v .val{font-size:16px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .cb-tot{display:flex;justify-content:space-between;align-items:baseline;padding:14px 0 2px;border-top:2px solid var(--bg);margin-top:4px}
+  .cb-tot span{font-size:14px;font-weight:700;color:var(--muted)} .cb-tot b{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+  .cb-acts{display:flex;gap:8px;margin-top:12px}
+  .cb-acts button{flex:1;border:1.5px solid var(--bg);background:var(--card);border-radius:14px;padding:10px;font-family:inherit;font-weight:700;font-size:13.5px;color:var(--ink);cursor:pointer}
+  .cb-it{display:flex;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--bg)}
+  .cb-it:first-of-type{border-top:0}
+  .cb-it .th{width:44px;height:44px;border-radius:12px;background:var(--bg);display:grid;place-items:center;flex:none;border:0;cursor:pointer;font-size:20px;color:var(--muted)}
+  .cb-it .th svg{width:20px;height:20px}
+  .cb-it .g{flex:1;min-width:0} .cb-it .g b{font-size:14.5px} .cb-it .g small{display:block;font-size:12px;color:var(--muted);margin-top:1px}
+  .cb-it .val{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .cb-it .x{border:0;background:none;color:var(--muted);font-size:20px;line-height:1;padding:4px 6px;cursor:pointer}
+  .cb-pass{display:flex;gap:6px;margin:0 0 14px}
+  .cb-pass span{flex:1;height:5px;border-radius:3px;background:#E8E4DE} .cb-pass span.on{background:var(--red)}
+  .cb-veis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .cb-vb{display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 8px;border-radius:18px;border:2px solid #E3DFD8;background:#fff;font-family:inherit;font-size:15px;font-weight:800;color:#1C1C22;cursor:pointer}
+  .cb-vb svg{width:34px;height:34px;color:var(--red)}
+  .cb-vb.on{border-color:var(--red);background:#FFF5F5}
+  .cb-foto{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+  .cb-foto img{width:54px;height:54px;object-fit:cover;border-radius:12px;border:1px solid #E3DFD8}
+  .cb-foto small{color:#6B6B75;font-size:13px}
+  .cb-valor{width:100%;font-size:34px;font-weight:800;text-align:center;border:2px solid #E3DFD8;border-radius:18px;padding:14px;font-family:inherit;box-sizing:border-box;font-variant-numeric:tabular-nums}
+  .cb-valor:focus{outline:none;border-color:var(--red)}
+  .cb-mini{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+  .cb-mini label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;color:#6B6B75;min-width:0}
+  .cb-mini input{padding:10px;border-radius:12px;border:1.5px solid #E3DFD8;font-size:15px;font-family:inherit;min-width:0;width:100%;box-sizing:border-box}
+  .cb-home{background:var(--card);border-radius:28px;padding:18px;margin-top:12px;cursor:pointer;transition:background .45s}
+  .cb-home .cab{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .cb-home .cab b{font-size:16px;display:flex;align-items:center;gap:8px} .cb-home .cab b svg{width:20px;height:20px;color:var(--red)}
+  .cb-home .lin{display:flex;justify-content:space-between;font-size:14px;padding:5px 0} .cb-home .lin span{color:var(--muted)}
+  .cb-home .lin b{font-variant-numeric:tabular-nums}
+  .cb-home .tt{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--bg);margin-top:6px;padding-top:9px}
+  .cb-home .tt b{font-size:20px;font-variant-numeric:tabular-nums}
+  body.escuro .cb-vb,body.escuro .cb-valor,body.escuro .cb-mini input{background:#1F1F23;color:var(--ink);border-color:#2E2E33}
+  body.escuro .cb-vb.on{background:#3A1214}
+</style>`);
+ICO.carro = '<path d="M3 16v-3.5L5.2 7.6A2 2 0 0 1 7 6.5h10a2 2 0 0 1 1.8 1.1L21 12.5V16a1 1 0 0 1-1 1h-1M3 16a1 1 0 0 0 1 1h1M9 17h6"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M3.5 12.5h17"/>';
+ICO.moto = '<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5L9.5 10h5l4 6.5M14.5 10l-1.5-3.5h-2.5M9.5 10l3 6.5h6"/>';
+ICO.bomba = '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M6 9h6"/><path d="M14 10h2a2 2 0 0 1 2 2v4a1.5 1.5 0 0 0 3 0V8.5L18 5.5"/>';
+ICO.camera = '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>';
+ICO.direita = '<path d="M9 6l6 6-6 6"/>';
+
+NOVAS.push("viewComb");
+document.querySelector(".app").insertAdjacentHTML("beforeend", `<main id="viewComb" class="hidden">
+  <div class="h-top"><button class="rbtn js-menu" aria-label="Abrir menu">${svg("menu")}</button></div>
+  <div class="r-tit"><div class="cb-mes"><button id="cbAnt" aria-label="Mês anterior">${svg("voltar")}</button><small id="cbMes"></small><button id="cbProx" aria-label="Próximo mês">${svg("direita")}</button></div><h1>Combustível</h1><p id="cbSub"></p></div>
+  <button class="cb-add" id="cbAdd">${svg("camera")}Anexar notinha do posto</button>
+  <button class="cb-sem" id="cbSemFoto">Lançar sem foto</button>
+  <input type="file" id="cbArq" accept="image/*" capture="environment" hidden>
+  <div class="cardv" id="cbResumo" style="margin-top:14px"></div>
+  <div class="cardv" id="cbLista" style="margin-top:12px"></div>
+</main>`);
+
+let CB = null, cbPer = null;
+const cbAddMes = (per, n) => { const [a, m] = per.split("-").map(Number), d = new Date(a, m - 1 + n, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+const cbIcone = v => svg(v && v.tipo === "moto" ? "moto" : "carro");
+const cbVeic = id => ((CB && CB.veiculos) || []).find(v => v.id === id) || { id, nome: id, tipo: "carro" };
+const cbHoje = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+
+async function abreComb(per){
+  if (perfil() !== "admin") return;
+  show("viewComb"); cbPer = per || cbPer || perAtual();
+  await carregaComb(); desenhaComb();
+}
+async function carregaComb(){
+  try{ CB = await rpc("comb_listar", { p_token: SESSION.token, p_periodo: cbPer }); }
+  catch(e){ CB = { periodo: cbPer, veiculos: [], itens: [], anterior: {} }; toast(msgErro(e)); }
+}
+function cbTotais(itens){
+  const t = {}; (CB.veiculos || []).forEach(v => t[v.id] = { n: 0, v: 0 });
+  itens.forEach(i => { (t[i.veiculo] = t[i.veiculo] || { n: 0, v: 0 }); t[i.veiculo].n++; t[i.veiculo].v += Number(i.valor); });
+  return t;
+}
+function cbTextoResumo(){
+  const t = cbTotais(CB.itens), tot = CB.itens.reduce((a, i) => a + Number(i.valor), 0);
+  return `⛽ Combustível — ${mesAno(cbPer)}\n` + Object.keys(t).map(k => `${cbVeic(k).nome}: ${brl(t[k].v)} (${t[k].n} abastec.)`).join("\n") + `\nTotal: ${brl(tot)}`;
+}
+function desenhaComb(){
+  const fim = cbPer >= perAtual();
+  document.getElementById("cbMes").textContent = mesAno(cbPer).toUpperCase();
+  document.getElementById("cbProx").disabled = fim;
+  const itens = CB.itens || [], t = cbTotais(itens), tot = itens.reduce((a, i) => a + Number(i.valor), 0);
+  const max = Math.max(1, ...Object.values(t).map(x => x.v));
+  const totAnt = Object.values(CB.anterior || {}).reduce((a, x) => a + Number(x), 0);
+  document.getElementById("cbSub").textContent = itens.length ? `${itens.length} abastecimento${itens.length > 1 ? "s" : ""}${fim ? " até agora" : ""}` : "Nenhum abastecimento lançado";
+  document.getElementById("cbResumo").innerHTML = Object.keys(t).map(k => { const v = cbVeic(k), x = t[k];
+      return `<div class="cb-v"><div class="ic">${cbIcone(v)}</div><div class="g"><b>${esc(v.nome)}</b><small>${x.n} abastecimento${x.n === 1 ? "" : "s"}${CB.anterior && CB.anterior[k] ? " · mês passado " + brl(CB.anterior[k]) : ""}</small><div class="bar"><i style="width:${x.v / max * 100}%"></i></div></div><span class="val">${brl(x.v)}</span></div>`; }).join("") +
+    `<div class="cb-tot"><span>Total ${fim ? "do mês até agora" : "do mês"}</span><b>${brl(tot)}</b></div>` +
+    (totAnt ? `<p style="margin:4px 0 0;font-size:12.5px;color:var(--muted)">Mês anterior: ${brl(totAnt)}</p>` : "") +
+    `<div class="cb-acts"><button type="button" id="cbCopiar">Copiar resumo</button></div>`;
+  document.getElementById("cbCopiar").onclick = async () => { try{ await navigator.clipboard.writeText(cbTextoResumo()); toast("Resumo copiado. É só colar no WhatsApp."); }catch(e){ toast("Não consegui copiar."); } };
+  document.getElementById("cbLista").innerHTML = `<b style="font-size:16px">Lançamentos</b>` + (itens.length ? itens.map(i => { const v = cbVeic(i.veiculo);
+      return `<div class="cb-it"><button class="th" ${i.foto ? `data-cbfoto="${i.id}" aria-label="Ver notinha">🧾` : `disabled aria-label="Sem foto">${cbIcone(v)}`}</button><div class="g"><b>${esc(v.nome)}</b><small>${dataBR(i.data)}${i.obs ? " · " + esc(i.obs) : ""} · ${esc(primeiroNome(i.lancado_por || ""))}</small></div><span class="val">${brl(i.valor)}</span><button class="x" data-cbdel="${i.id}" aria-label="Excluir">×</button></div>`; }).join("")
+    : `<div class="vazio">Tire foto da notinha do posto toda vez que abastecer.</div>`);
+  document.querySelectorAll("[data-cbfoto]").forEach(b => b.onclick = () => cbVerFoto(+b.dataset.cbfoto));
+  document.querySelectorAll("[data-cbdel]").forEach(b => b.onclick = () => { const i = itens.find(x => x.id === +b.dataset.cbdel);
+    confirmBox(`Excluir o lançamento de ${brl(i.valor)} do ${cbVeic(i.veiculo).nome} (${dataBR(i.data)})?`, async () => {
+      try{ await rpc("comb_excluir", { p_token: SESSION.token, p_id: i.id }); toast("Lançamento excluído."); await carregaComb(); desenhaComb(); }catch(e){ toast(msgErro(e)); } }); });
+}
+async function cbVerFoto(id){
+  try{
+    const b64 = await rpc("comb_foto", { p_token: SESSION.token, p_id: id }); if (!b64) return toast("Foto não encontrada.");
+    const ov = document.createElement("div"); ov.className = "overlay";
+    ov.innerHTML = `<div class="sheet" style="text-align:center"><img src="data:image/jpeg;base64,${b64}" style="max-width:100%;max-height:70vh;border-radius:12px"><button class="bigbtn btn-ghost" style="margin-top:12px;font-size:15px;padding:12px">Fechar</button></div>`;
+    ov.onclick = e => { if (e.target === ov || e.target.tagName === "BUTTON") ov.remove(); }; document.body.appendChild(ov);
+  }catch(e){ toast(msgErro(e)); }
+}
+function cbComprime(file){
+  return new Promise((res, rej) => { const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { const s = Math.min(1, 1100 / Math.max(im.width, im.height)), c = document.createElement("canvas");
+      c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(u); res(c.toDataURL("image/jpeg", 0.62)); };
+    im.onerror = rej; im.src = u; });
+}
+/* passo a passo: foto > automóvel > valor */
+function cbLancar(foto){
+  const L = { foto, veiculo: null, passo: 2 };
+  const ov = document.createElement("div"); ov.className = "overlay"; document.body.appendChild(ov);
+  const fecha = () => ov.remove();
+  ov.onclick = e => { if (e.target === ov) fecha(); };
+  const topo = n => `<div class="cb-pass"><span class="on"></span><span class="${n >= 2 ? "on" : ""}"></span><span class="${n >= 3 ? "on" : ""}"></span></div>` +
+    (L.foto ? `<div class="cb-foto"><img src="${L.foto}" alt=""><small>Notinha anexada ✓</small></div>` : "");
+  const passo2 = () => {
+    ov.innerHTML = `<div class="sheet" role="dialog" aria-label="Qual automóvel">${topo(2)}
+      <h3 style="margin:0 0 12px;font-size:20px">Qual automóvel?</h3>
+      <div class="cb-veis">${(CB.veiculos || []).map(v => `<button type="button" class="cb-vb ${L.veiculo === v.id ? "on" : ""}" data-v="${v.id}">${cbIcone(v)}${esc(v.nome)}</button>`).join("")}</div>
+      <button class="bigbtn btn-ghost" id="cbX" style="margin-top:14px;font-size:15px;padding:12px">Cancelar</button></div>`;
+    ov.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { L.veiculo = b.dataset.v; passo3(); });
+    ov.querySelector("#cbX").onclick = fecha;
+  };
+  const passo3 = () => { const v = cbVeic(L.veiculo);
+    ov.innerHTML = `<div class="sheet" role="dialog" aria-label="Valor">${topo(3)}
+      <h3 style="margin:0 0 4px;font-size:20px">Quanto foi colocado?</h3>
+      <p style="margin:0 0 12px;color:#6B6B75;font-size:14px;display:flex;align-items:center;gap:6px">${cbIcone(v).replace("<svg ", '<svg style="width:18px;height:18px" ')}${esc(v.nome)} · <a href="#" id="cbTroca" style="color:var(--red)">trocar</a></p>
+      <input class="cb-valor" id="cbValor" inputmode="decimal" placeholder="R$ 0,00" autocomplete="off">
+      <div class="cb-mini"><label>Data<input type="date" id="cbData" value="${cbHoje()}" max="${cbHoje()}"></label><label>Observação<input id="cbObs" maxlength="200" placeholder="Opcional"></label></div>
+      <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="cbVolta" style="font-size:15px;padding:12px">Voltar</button><button class="bigbtn btn-red" id="cbSalva" style="font-size:15px;padding:12px">Salvar</button></div></div>`;
+    const inp = ov.querySelector("#cbValor"); setTimeout(() => inp.focus(), 60);
+    inp.oninput = () => { const d = inp.value.replace(/\D/g, "").replace(/^0+/, "").slice(0, 7); inp.value = d ? (Number(d) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 }) : ""; };
+    ov.querySelector("#cbTroca").onclick = e => { e.preventDefault(); passo2(); };
+    ov.querySelector("#cbVolta").onclick = passo2;
+    ov.querySelector("#cbSalva").onclick = async () => {
+      const valor = parseMoney(inp.value), data = ov.querySelector("#cbData").value || cbHoje();
+      if (!(valor > 0)) { toast("Digite o valor."); inp.focus(); return; }
+      const b = ov.querySelector("#cbSalva"); b.disabled = true; b.textContent = "Salvando…";
+      try{
+        await rpc("comb_lancar", { p_token: SESSION.token, p_veiculo: L.veiculo, p_valor: valor, p_data: data, p_obs: ov.querySelector("#cbObs").value, p_foto: L.foto ? L.foto.split(",")[1] : null });
+        fecha(); toast(`${brl(valor)} no ${v.nome} lançado.`);
+        const p = data.slice(0, 7); if (p !== cbPer) cbPer = p; await carregaComb(); desenhaComb();
+      }catch(e){ b.disabled = false; b.textContent = "Salvar"; toast(msgErro(e)); }
+    };
+  };
+  passo2();
+}
+document.getElementById("cbAdd").onclick = () => document.getElementById("cbArq").click();
+document.getElementById("cbSemFoto").onclick = () => cbLancar(null);
+document.getElementById("cbArq").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try{ cbLancar(await cbComprime(f)); }catch(err){ toast("Não consegui abrir a foto."); } };
+document.getElementById("cbAnt").onclick = async () => { cbPer = cbAddMes(cbPer, -1); await carregaComb(); desenhaComb(); };
+document.getElementById("cbProx").onclick = async () => { if (cbPer >= perAtual()) return; cbPer = cbAddMes(cbPer, 1); await carregaComb(); desenhaComb(); };
+
+/* resumo do mês fechado na tela inicial (dias 1 a 5) */
+document.getElementById("hDias").insertAdjacentHTML("afterend", `<div id="hComb"></div>`);
+async function carregaCombHome(){
+  const el = document.getElementById("hComb"); if (!el) return; el.innerHTML = "";
+  if (perfil() !== "admin" || new Date().getDate() > 5) return;
+  const per = cbAddMes(perAtual(), -1);
+  try{
+    const r = await rpc("comb_listar", { p_token: SESSION.token, p_periodo: per }); if (!r || !(r.itens || []).length) return;
+    const t = {}; r.itens.forEach(i => t[i.veiculo] = (t[i.veiculo] || 0) + Number(i.valor));
+    const nome = id => ((r.veiculos || []).find(v => v.id === id) || { nome: id }).nome, tot = Object.values(t).reduce((a, x) => a + x, 0);
+    el.innerHTML = `<div class="cb-home" role="button"><div class="cab"><b>${svg("bomba")}Combustível de ${esc(MESES[+per.slice(5) - 1])}</b>${svg("direita", "")}</div>
+      ${(r.veiculos || []).map(v => `<div class="lin"><span>${esc(v.nome)}</span><b>${brl(t[v.id] || 0)}</b></div>`).join("")}
+      <div class="tt"><span style="font-weight:700;color:var(--muted)">Total</span><b>${brl(tot)}</b></div></div>`;
+    el.querySelector(".cb-home svg:last-child").style.cssText = "width:18px;height:18px;color:var(--muted)";
+    el.querySelector(".cb-home").onclick = () => abreComb(per);
+  }catch(e){}
+}
 
 /* ---------- ao entrar ---------- */
 const loginAnt = doLogin;
 doLogin = async function(e){ atendimento = false; VENDAS = null; REDE = null; return loginAnt(e); };
 if (document.getElementById("loginForm")) document.getElementById("loginForm").onsubmit = doLogin;
 if (SESSION && SESSION.token && document.getElementById("viewLogin").classList.contains("hidden")) show("viewHome");
-window.FMP_INICIO = { abreRanking, abreRede, abreMeta, irPara, abreHist, abrePromo, tbAdmin, abreDias, carregaLemb };
+window.FMP_INICIO = { abreRanking, abreRede, abreMeta, irPara, abreHist, abrePromo, tbAdmin, abreDias, carregaLemb, abreComb };
 })();
