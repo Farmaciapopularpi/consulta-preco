@@ -1856,6 +1856,215 @@ async function carregaCombHome(){
   }catch(e){}
 }
 
+/* ---------- versão computador (tela larga): menu lateral de vidro fixo e telas mais largas ---------- */
+document.head.insertAdjacentHTML("beforeend", `<style id="deskCss">
+@media (min-width:1100px){
+  body.desk{--sbw:268px;background:
+    radial-gradient(900px 520px at 8% -6%, rgba(215,20,26,.13), transparent 60%),
+    radial-gradient(760px 520px at 96% 4%, rgba(255,184,0,.18), transparent 60%),
+    radial-gradient(700px 600px at 70% 108%, rgba(215,20,26,.08), transparent 60%), var(--bg);background-attachment:fixed}
+  body.desk.escuro{background:
+    radial-gradient(900px 520px at 8% -6%, rgba(215,20,26,.22), transparent 60%),
+    radial-gradient(760px 520px at 96% 4%, rgba(255,184,0,.10), transparent 60%), #0B0B0D;background-attachment:fixed}
+  body.desk.sb-on .app{max-width:none!important;margin:0 0 0 calc(var(--sbw) + 36px);padding:16px 28px 0 0;box-sizing:border-box}
+  body.desk.sb-on .js-menu{display:none!important}
+  /* menu lateral */
+  body.desk.sb-on #gaveta{position:fixed;inset:0 auto 0 0;width:calc(var(--sbw) + 20px);pointer-events:none;z-index:40;top:0!important}
+  body.desk.sb-on #gaveta .veu{display:none}
+  body.desk.sb-on #gaveta nav{pointer-events:auto;transform:none!important;transition:none;top:16px;left:16px;bottom:16px;width:var(--sbw);
+    border-radius:28px;padding:14px 12px 12px;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;
+    background:rgba(255,255,255,.58);-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);
+    border:1px solid rgba(255,255,255,.75);box-shadow:0 18px 50px rgba(60,20,10,.12),inset 0 1px 0 rgba(255,255,255,.8)}
+  body.desk.escuro.sb-on #gaveta nav{background:rgba(26,26,30,.6);border-color:rgba(255,255,255,.08);box-shadow:0 18px 50px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.05)}
+  @supports not ((backdrop-filter:blur(2px)) or (-webkit-backdrop-filter:blur(2px))){ body.desk.sb-on #gaveta nav{background:rgba(255,255,255,.94)} body.desk.escuro.sb-on #gaveta nav{background:rgba(26,26,30,.96)} }
+  .sb-logo{display:flex;align-items:center;justify-content:center;height:58px;border-radius:20px;margin:0 2px 12px;
+    background:linear-gradient(135deg,#E5161D 0%,#B80F14 100%);box-shadow:0 8px 22px rgba(215,20,26,.28),inset 0 1px 0 rgba(255,255,255,.25);cursor:pointer;flex:none}
+  .sb-logo img{height:40px;width:auto;display:block}
+  .sb-quem{display:flex;align-items:center;gap:11px;padding:6px 8px 12px;flex:none}
+  .sb-quem .avatar{width:40px;height:40px;font-size:14px}
+  .sb-quem b{display:block;font-size:15px;line-height:1.2} .sb-quem span{font-size:10.5px;font-weight:800;color:var(--red);letter-spacing:.06em}
+  .sb-rol{flex:1;overflow-y:auto;overflow-x:hidden;position:relative;margin:0 -4px;padding:0 4px;scrollbar-width:thin;overscroll-behavior:contain}
+  .sb-ind{position:absolute;left:4px;right:4px;top:0;height:0;border-radius:14px;opacity:0;pointer-events:none;
+    background:linear-gradient(135deg,#E5161D,#C3111A);box-shadow:0 6px 16px rgba(215,20,26,.3);
+    transition:top .38s cubic-bezier(.2,.8,.2,1),height .38s cubic-bezier(.2,.8,.2,1),opacity .2s}
+  .sb-gr{margin-top:6px}
+  .sb-gh{display:flex;align-items:center;justify-content:space-between;width:100%;border:0;background:none;cursor:pointer;
+    font-family:inherit;font-size:10.5px;font-weight:800;letter-spacing:.09em;color:var(--muted);padding:9px 10px 5px;border-radius:10px}
+  .sb-gh:hover{color:var(--ink)}
+  .sb-gh svg{width:14px;height:14px;transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+  .sb-gr.fechado .sb-gh svg{transform:rotate(-90deg)}
+  .sb-gb{display:grid;grid-template-rows:1fr;transition:grid-template-rows .34s cubic-bezier(.2,.8,.2,1),opacity .25s}
+  .sb-gr.fechado .sb-gb{grid-template-rows:0fr;opacity:0}
+  .sb-gb > div{overflow:hidden}
+  .sb-it{position:relative;z-index:1;display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border:0;border-radius:14px;background:none;
+    color:var(--ink);font-family:inherit;font-size:14px;font-weight:600;text-align:left;cursor:pointer;transition:color .25s,background .2s}
+  .sb-it svg{width:19px;height:19px;flex:none;color:var(--muted);transition:color .25s}
+  .sb-it:hover{background:rgba(0,0,0,.045)} body.desk.escuro .sb-it:hover{background:rgba(255,255,255,.06)}
+  .sb-it.on{color:#fff} .sb-it.on svg{color:#fff} .sb-it.on:hover{background:none}
+  .sb-it .chev{margin-left:auto;width:15px;height:15px;transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+  .sb-it.aberto .chev{transform:rotate(90deg)}
+  .sb-sub{display:grid;grid-template-rows:0fr;transition:grid-template-rows .34s cubic-bezier(.2,.8,.2,1)}
+  .sb-sub.aberto{grid-template-rows:1fr}
+  .sb-sub > div{overflow:hidden;padding-left:22px;position:relative}
+  .sb-sub > div::before{content:"";position:absolute;left:21px;top:6px;bottom:6px;width:2px;border-radius:1px;background:rgba(0,0,0,.08)}
+  body.desk.escuro .sb-sub > div::before{background:rgba(255,255,255,.1)}
+  .sb-sub .sb-it{font-size:13px;padding:8px 12px 8px 16px}
+  .sb-sub .sb-it svg{width:16px;height:16px}
+  .sb-pe{flex:none;display:flex;align-items:center;gap:8px;padding-top:10px;margin-top:6px;border-top:1px solid rgba(0,0,0,.07)}
+  body.desk.escuro .sb-pe{border-color:rgba(255,255,255,.08)}
+  .sb-tema{flex:1;display:flex;align-items:center;gap:10px;border:0;background:rgba(0,0,0,.05);border-radius:16px;padding:7px 10px 7px 7px;cursor:pointer;font-family:inherit;font-size:13px;font-weight:700;color:var(--ink)}
+  body.desk.escuro .sb-tema{background:rgba(255,255,255,.07)}
+  .sb-sw{position:relative;width:46px;height:26px;border-radius:13px;background:#E9E4DC;flex:none;transition:background .35s}
+  body.desk.escuro .sb-sw{background:#3A3A42}
+  .sb-sw i{position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:10px;background:#fff;display:grid;place-items:center;color:#E0A100;
+    box-shadow:0 2px 6px rgba(0,0,0,.18);transition:transform .38s cubic-bezier(.2,.8,.2,1),background .35s,color .35s}
+  body.desk.escuro .sb-sw i{transform:translateX(20px);background:#1C1C22;color:#FFD15C}
+  .sb-sw svg{width:13px;height:13px}
+  .sb-sair{width:40px;height:40px;border-radius:14px;border:0;background:rgba(0,0,0,.05);display:grid;place-items:center;cursor:pointer;color:var(--muted)}
+  .sb-sair:hover{color:var(--red)} .sb-sair svg{width:18px;height:18px}
+  body.desk.escuro .sb-sair{background:rgba(255,255,255,.07)}
+  /* barra vermelha do topo nas telas de atendimento */
+  body.desk.sb-on .app > header{position:sticky;top:16px;border-radius:24px 24px 0 0;box-shadow:0 10px 30px rgba(215,20,26,.18)}
+  body.desk.sb-on .app > .strip{border-radius:0 0 24px 24px;margin-bottom:8px}
+  /* larguras */
+  body.desk.sb-on #viewScan,body.desk.sb-on #viewCesta,body.desk.sb-on #viewComp{max-width:780px;width:100%;margin:0 auto;box-sizing:border-box}
+  body.desk.sb-on #viewCompAdmin{max-width:1240px;width:100%;margin:0 auto}
+  body.desk.sb-on #viewHome,body.desk.sb-on #viewPromo,body.desk.sb-on #viewRede,body.desk.sb-on #viewRank,body.desk.sb-on #viewHist,body.desk.sb-on #viewDias,body.desk.sb-on #viewComb{max-width:1160px!important;width:100%;margin:0 auto;padding-top:8px}
+  body.desk.sb-on .h-top{min-height:8px;justify-content:flex-end}
+  body.desk.sb-on .r-tit h1,body.desk.sb-on .h-ola h1,body.desk.sb-on #hNome{font-size:40px}
+  /* início em duas colunas */
+  body.desk.sb-on #viewHome{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);grid-template-areas:"top top" "ola ola" "card lado" "tiles lado";column-gap:24px;align-items:start}
+  body.desk.sb-on #viewHome > .h-top{grid-area:top} body.desk.sb-on #viewHome > .h-ola{grid-area:ola}
+  body.desk.sb-on #hCard{grid-area:card;margin-top:0} body.desk.sb-on #hLado{grid-area:lado} body.desk.sb-on #hTiles{grid-area:tiles}
+  body.desk.sb-on #hLado > div > div:first-child > *:first-child,body.desk.sb-on #hLado > div > *:first-child{margin-top:0}
+  body.desk.sb-on #hTiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+  /* listas em duas colunas */
+  body.desk.sb-on #prLista,body.desk.sb-on #rdLista,body.desk.sb-on #rkLista,body.desk.sb-on #hiLista{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;align-items:start}
+  body.desk.sb-on .pr-busca{max-width:560px}
+  body.desk.sb-on #viewComb{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:20px;align-items:start}
+  body.desk.sb-on #viewComb > .h-top,body.desk.sb-on #viewComb > .r-tit{grid-column:1/-1}
+  body.desk.sb-on #cbAdd{grid-column:1;max-width:none} body.desk.sb-on #cbSemFoto{grid-column:1}
+  body.desk.sb-on #cbResumo{grid-column:1} body.desk.sb-on #cbLista{grid-column:2;grid-row:3 / span 3;margin-top:0!important}
+  /* painel do administrador: as seções ficam no menu lateral */
+  body.desk.sb-on .adm-nav{display:none!important}
+  body.desk.sb-on.adm .app{max-width:none!important}
+  body.desk.sb-on.adm #viewAdmin{display:block!important;max-width:1240px;margin:0 auto;padding:22px 0 40px}
+  body.desk.sb-on.adm #viewAdmin.hidden{display:none!important}
+  /* cartões com leve vidro */
+  body.desk.sb-on .cardv,body.desk.sb-on .cp-card{box-shadow:0 1px 2px rgba(0,0,0,.04),0 10px 30px rgba(60,20,10,.06)}
+}
+@media (min-width:1100px) and (prefers-reduced-motion:reduce){ .sb-ind,.sb-gb,.sb-sub,.sb-sw i{transition:none!important} }
+</style>`);
+ICO.chevd = '<path d="M6 9l6 6 6-6"/>';
+ICO.chevr = '<path d="M9 6l6 6-6 6"/>';
+ICO.sol = ICO.sol || '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>';
+
+const MQ_DESK = window.matchMedia("(min-width:1100px)");
+const LS_SB = "fmp_sb_fechados";
+let sbFechados = []; try{ sbFechados = JSON.parse(localStorage.getItem(LS_SB) || "[]"); }catch(e){}
+let sbPainelAberto = true;
+const ehDesk = () => MQ_DESK.matches;
+
+/* grupos do menu no computador */
+function gruposDesk(){
+  const p = perfil(), G = [];
+  G.push({ k: "menu", t: "ATENDIMENTO", it: [["home","casa","Início"],["scan","scan","Consultar preço"],["promo","promo","Promoções ativas"],["cesta","cesta","Cesta / orçamento"],["comp","pix","Comprovantes PIX"]] });
+  const vend = [];
+  if (p !== "admin") vend.push(["meta","meta","Minha meta"],["dias","hist","Vendas dia a dia"]);
+  vend.push(["hist","hist","Meses anteriores"]);
+  if (p === "gerente") vend.push(["rank","ranking","Ranking da loja"]);
+  G.push({ k: "vendas", t: "VENDAS", it: vend });
+  if (p === "admin") G.push({ k: "gestao", t: "GESTÃO", it: [["rede","rede","Visão da rede"],["rank","ranking","Rankings das lojas"],["conc","pix","Conciliação PIX"],["comb","bomba","Combustível"],["painel","engr","Administração"]] });
+  G.push({ k: "conta", t: "CONTA", it: [["senha","chave","Trocar minha senha"]] });
+  return G;
+}
+function marcadoDesk(){
+  if (atual === "viewAdmin") return "painel:" + (typeof secAtual !== "undefined" ? secAtual : "");
+  if (atual === "viewCompAdmin" || !document.getElementById("viewCompAdmin").classList.contains("hidden")) return "conc";
+  return {viewHome:"home",viewScan:"scan",viewCesta:"cesta",viewComp:"comp",viewRank:"rank",viewRede:"rede",viewHist:"hist",viewPromo:"promo",viewDias:"dias",viewComb:"comb"}[atual] || "";
+}
+function desenhaSidebar(){
+  const nav = document.getElementById("gvNav"); if (!nav || !SESSION) return;
+  const mk = marcadoDesk(), escuro = document.body.classList.contains("escuro");
+  const assin = [perfil(), escuro, SESSION.nome, SESSION.loja].join("|");
+  if (nav.dataset.sb === assin && nav.querySelector(".sb-rol")){
+    nav.querySelectorAll(".sb-it[data-sbir],.sb-it[data-sbs]").forEach(b => b.classList.toggle("on", (b.dataset.sbir || "painel:" + b.dataset.sbs) === mk));
+    if (mk.startsWith("painel:")){ const pb = nav.querySelector("[data-sbp]"); if (pb && !pb.classList.contains("aberto")){ pb.classList.add("aberto"); pb.nextElementSibling.classList.add("aberto"); setTimeout(sbIndicador, 360); } }
+    sbIndicador(); return;
+  }
+  nav.dataset.sb = assin;
+  const logo = (document.querySelector(".app > header .logoimg") || {}).src || "";
+  const rolAnt = nav.querySelector(".sb-rol"), sc = rolAnt ? rolAnt.scrollTop : 0;
+  const item = ([d, ic, t]) => {
+    if (d === "painel"){
+      const ab = sbPainelAberto || mk.startsWith("painel:");
+      return `<button class="sb-it ${ab ? "aberto" : ""}" data-sbp="1">${svg(ic)}<span>${t}</span>${svg("chevr").replace("<svg ", '<svg class="chev" ')}</button>
+        <div class="sb-sub ${ab ? "aberto" : ""}"><div>${SECOES.map(([k, i2, t2]) => `<button class="sb-it ${mk === "painel:" + k ? "on" : ""}" data-sbs="${k}">${svg(i2)}<span>${t2}</span></button>`).join("")}</div></div>`;
+    }
+    return `<button class="sb-it ${d === mk ? "on" : ""}" data-sbir="${d}">${svg(ic)}<span>${t}</span></button>`;
+  };
+  nav.innerHTML = `${logo ? `<div class="sb-logo" data-sbir="home" title="Início"><img src="${logo}" alt="Farmácia Popular"></div>` : ""}
+    <div class="sb-quem"><div class="avatar">${esc(iniciais(SESSION.nome))}</div><div><b>${esc(primeiroNome(SESSION.nome))}</b><span>${esc(nomePerfil(perfil()).toUpperCase())} · ${esc((SESSION.loja || "").toUpperCase())}</span></div></div>
+    <div class="sb-rol"><div class="sb-ind"></div>${gruposDesk().filter(g => g.it.length).map(g => `<div class="sb-gr ${sbFechados.includes(g.k) ? "fechado" : ""}" data-gk="${g.k}">
+      <button class="sb-gh" data-sbg="${g.k}">${g.t}${svg("chevd")}</button><div class="sb-gb"><div>${g.it.map(item).join("")}</div></div></div>`).join("")}</div>
+    <div class="sb-pe"><button class="sb-tema" data-sbtema="1"><span class="sb-sw"><i>${svg(escuro ? "lua" : "sol")}</i></span><span>${escuro ? "Modo noturno" : "Modo claro"}</span></button>
+      <button class="sb-sair" data-sbir="sair" title="Sair" aria-label="Sair">${svg("sair")}</button></div>`;
+  const rol = nav.querySelector(".sb-rol"); rol.scrollTop = sc;
+  nav.querySelectorAll("[data-sbir]").forEach(b => b.onclick = () => sbIr(b.dataset.sbir));
+  nav.querySelectorAll("[data-sbs]").forEach(b => b.onclick = () => { sbMarca(b); if (atual !== "viewAdmin"){ irPara("painel"); setTimeout(() => { try{ mostraSecao(b.dataset.sbs); }catch(e){} }, 260); } else mostraSecao(b.dataset.sbs); });
+  nav.querySelectorAll("[data-sbg]").forEach(b => b.onclick = () => { const gr = b.parentElement, k = b.dataset.sbg;
+    gr.classList.toggle("fechado"); sbFechados = gr.classList.contains("fechado") ? [...new Set([...sbFechados, k])] : sbFechados.filter(x => x !== k);
+    try{ localStorage.setItem(LS_SB, JSON.stringify(sbFechados)); }catch(e){} setTimeout(sbIndicador, 360); });
+  const pb = nav.querySelector("[data-sbp]");
+  if (pb) pb.onclick = () => { sbPainelAberto = !pb.classList.contains("aberto"); pb.classList.toggle("aberto", sbPainelAberto); pb.nextElementSibling.classList.toggle("aberto", sbPainelAberto); setTimeout(sbIndicador, 360); };
+  nav.querySelector("[data-sbtema]").onclick = () => { trocaTema(); setTimeout(desenhaSidebar, 10); };
+  sbIndicador(true);
+}
+function sbMarca(b){ document.querySelectorAll("#gvNav .sb-it.on").forEach(x => x.classList.remove("on")); b.classList.add("on"); sbIndicador(); }
+function sbIr(d){
+  const b = document.querySelector(`#gvNav [data-sbir="${d}"].sb-it`); if (b) sbMarca(b);
+  if (d === "sair"){ irPara("sair"); return; }
+  if (d === "conc"){ irPara("comp"); setTimeout(() => { const x = document.getElementById("cpAbrirAdmin"); if (x) x.click(); setTimeout(sincronizaDesk, 120); }, 320); return; }
+  irPara(d);
+}
+let sbIndPrimeira = true;
+function sbIndicador(semAnim){
+  const nav = document.getElementById("gvNav"); if (!nav) return;
+  const ind = nav.querySelector(".sb-ind"), rol = nav.querySelector(".sb-rol"), on = nav.querySelector(".sb-it.on");
+  if (!ind || !rol) return;
+  const visivelOn = on && on.offsetParent && on.getBoundingClientRect().height > 4;
+  if (!visivelOn){ ind.style.opacity = "0"; return; }
+  const r = on.getBoundingClientRect(), rr = rol.getBoundingClientRect();
+  if (semAnim || sbIndPrimeira){ ind.style.transition = "none"; requestAnimationFrame(() => { ind.style.transition = ""; }); sbIndPrimeira = false; }
+  ind.style.top = (r.top - rr.top + rol.scrollTop) + "px"; ind.style.height = r.height + "px"; ind.style.opacity = "1";
+}
+/* início: lembretes, dias e combustível numa coluna ao lado */
+(function(){ const h = document.getElementById("viewHome"), card = document.getElementById("hCard"); if (!h || !card || document.getElementById("hLado")) return;
+  const lado = document.createElement("div"); lado.id = "hLado"; lado.style.display = "contents"; const dentro = document.createElement("div"); lado.appendChild(dentro);
+  card.after(lado); ["hLemb","hDias","hComb"].forEach(id => { const el = document.getElementById(id); if (el) dentro.appendChild(el); }); })();
+function sincronizaDesk(){
+  const d = ehDesk(), on = d && !!SESSION && document.getElementById("viewLogin").classList.contains("hidden");
+  document.body.classList.toggle("desk", d); document.body.classList.toggle("sb-on", on);
+  const lado = document.getElementById("hLado"); if (lado){ lado.style.display = on ? "block" : "contents"; lado.firstElementChild.style.display = on ? "block" : "contents"; }
+  const g = document.getElementById("gaveta");
+  if (on){ g.classList.remove("aberta"); g.setAttribute("aria-hidden", "false"); desenhaSidebar(); }
+  else if (d){ document.getElementById("gvNav").innerHTML = ""; }
+}
+const desenhaGavetaCel = desenhaGaveta;
+desenhaGaveta = function(){ if (ehDesk() && SESSION) desenhaSidebar(); else desenhaGavetaCel(); };
+const fechaGavetaCel = fechaGaveta;
+fechaGaveta = function(){ if (document.body.classList.contains("sb-on")) return; fechaGavetaCel(); };
+const showDesk = window.show;
+window.show = show = function(view){ showDesk(view); sincronizaDesk(); };
+const mostraSecaoCel = mostraSecao;
+mostraSecao = function(k){ mostraSecaoCel(k); if (document.body.classList.contains("sb-on")) desenhaSidebar(); };
+const trocaTemaCel = trocaTema;
+trocaTema = function(){ trocaTemaCel(); if (document.body.classList.contains("sb-on")) setTimeout(desenhaSidebar, 10); };
+(MQ_DESK.addEventListener ? MQ_DESK.addEventListener("change", () => { if (!ehDesk()) desenhaGavetaCel(); sincronizaDesk(); }) : MQ_DESK.addListener(sincronizaDesk));
+window.addEventListener("resize", () => sbIndicador(true));
+document.addEventListener("click", e => { if (e.target.closest("#cpAbrirAdmin,#cpaVoltar,#cpVoltar")) setTimeout(sincronizaDesk, 150); });
+setTimeout(sincronizaDesk, 0);
+
 /* ---------- ao entrar ---------- */
 const loginAnt = doLogin;
 doLogin = async function(e){ atendimento = false; VENDAS = null; REDE = null; return loginAnt(e); };
