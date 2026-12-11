@@ -2065,6 +2065,393 @@ window.addEventListener("resize", () => sbIndicador(true));
 document.addEventListener("click", e => { if (e.target.closest("#cpAbrirAdmin,#cpaVoltar,#cpVoltar")) setTimeout(sincronizaDesk, 150); });
 setTimeout(sincronizaDesk, 0);
 
+/* ---------- ajustes de layout, contagem nos rankings, orçamentos salvos e encomendas entre filiais ---------- */
+document.head.insertAdjacentHTML("beforeend", `<style id="extrasCss">
+  /* fundo: a página inteira acompanha o fundo (sem faixa preta ao rolar) */
+  body.desk{height:auto!important;min-height:100%}
+  html.escuro{background:#0B0B0D}
+  /* faixa amarela presa logo abaixo da barra vermelha */
+  .app > .strip{position:-webkit-sticky;position:sticky;top:var(--hdr-h,0px);z-index:29}
+  body.desk.sb-on .app > header{z-index:46}
+  body.desk.sb-on .app > .strip{top:calc(16px + var(--hdr-h,0px));z-index:46;box-shadow:0 10px 24px rgba(0,0,0,.08)}
+  /* véu no topo: nada do conteúdo aparece acima da barra vermelha ao rolar */
+  body.desk.sb-on:not(.na-home)::before{content:"";position:fixed;left:calc(var(--sbw) + 30px);right:0;top:0;height:44px;z-index:45;background:inherit;pointer-events:none}
+  /* ícones extras */
+  .ex-badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--red);color:#fff;font-size:11.5px;font-weight:800;margin-left:auto;box-sizing:border-box}
+  .sb-it.on .ex-badge,#gaveta .it.on .ex-badge{background:#fff;color:var(--red)}
+  /* telas novas */
+  #viewOrc,#viewEnc{max-width:560px;margin:0 auto;padding:0 16px calc(28px + var(--safe-bot,0px));width:100%;box-sizing:border-box;min-width:0}
+  body.desk.sb-on #viewOrc,body.desk.sb-on #viewEnc{max-width:1160px!important;padding-top:8px}
+  .ex-busca{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:18px;padding:0 14px;margin:0 0 12px}
+  .ex-busca svg{width:18px;height:18px;color:var(--muted);flex:none}
+  .ex-busca input{flex:1;border:0;background:none;padding:13px 0;font-family:inherit;font-size:15px;color:var(--ink);outline:none;min-width:0}
+  .ex-lista{display:grid;gap:12px}
+  body.desk.sb-on .ex-lista{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  .ex-card{background:var(--card);border-radius:24px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .ex-cab{display:flex;align-items:center;gap:12px}
+  .ex-av{width:42px;height:42px;border-radius:21px;background:#FDECEC;color:var(--red);display:grid;place-items:center;font-weight:800;font-size:15px;flex:none}
+  body.escuro .ex-av{background:#3A1012;color:#FF8A8E}
+  .ex-cab .g{flex:1;min-width:0} .ex-cab b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ex-cab small{display:block;color:var(--muted);font-size:12.5px;margin-top:1px}
+  .ex-tag{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:800;padding:4px 10px;border-radius:999px;background:#FFF4CC;color:#6A4D00;letter-spacing:.02em}
+  body.escuro .ex-tag{background:#3A3000;color:#FFE27A}
+  .ex-itens{margin:12px 0 0;padding:10px 12px;border-radius:16px;background:var(--bg);font-size:13px;line-height:1.55}
+  .ex-itens div{display:flex;justify-content:space-between;gap:10px} .ex-itens span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ex-itens em{font-style:normal;color:var(--muted)}
+  .ex-tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;font-size:13px;color:var(--muted)}
+  .ex-tot b{font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums}
+  .ex-acoes{display:flex;gap:8px;margin-top:12px}
+  .ex-acoes button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:14px;padding:11px 10px;font-family:inherit;font-weight:700;font-size:13.5px;cursor:pointer;background:var(--bg);color:var(--ink)}
+  .ex-acoes button svg{width:18px;height:18px}
+  .ex-acoes .wa{background:#25D366;color:#fff;flex:1.3} .ex-acoes .wa:hover{background:#1EBE5A}
+  .ex-acoes .x{flex:0 0 44px;color:var(--muted)}
+  .ex-acoes .ok{background:#118A3E;color:#fff} .ex-acoes .no{background:var(--bg);color:var(--red)}
+  .ex-vazio{background:var(--card);border-radius:24px;padding:28px 20px;text-align:center;color:var(--muted);font-size:14px}
+  .ex-vazio svg{width:40px;height:40px;color:#C9C3BA;display:block;margin:0 auto 8px}
+  .ex-seg{display:flex;gap:6px;background:var(--card);border-radius:18px;padding:5px;margin:0 0 12px;overflow-x:auto;scrollbar-width:none}
+  .ex-seg button{flex:1;white-space:nowrap;border:0;background:none;border-radius:14px;padding:10px 12px;font-family:inherit;font-weight:700;font-size:13.5px;color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+  .ex-seg button.on{background:var(--ink);color:var(--card)}
+  .ex-seg .ex-badge{margin-left:2px}
+  .ex-add{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border:0;border-radius:22px;background:var(--red);color:#fff;font-family:inherit;font-size:16px;font-weight:800;padding:15px;cursor:pointer;margin:0 0 14px;box-shadow:0 6px 18px rgba(200,16,26,.22)}
+  .ex-add svg{width:22px;height:22px}
+  .ex-chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+  .ex-chips button{border:1.5px solid #E3DFD8;background:var(--card);color:var(--ink);border-radius:999px;padding:7px 12px;font-family:inherit;font-weight:700;font-size:12.5px;cursor:pointer}
+  .ex-chips button.on{background:var(--red);border-color:var(--red);color:#fff}
+  body.escuro .ex-chips button{border-color:#34343A}
+  .ex-dia{font-size:11.5px;font-weight:800;letter-spacing:.08em;color:var(--muted);margin:16px 4px 8px}
+  body.desk.sb-on .ex-dia{grid-column:1/-1}
+  .ex-rota{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+  .ex-rota i{flex:1;height:2px;background:repeating-linear-gradient(90deg,#D8D2C9 0 6px,transparent 6px 10px);border-radius:1px}
+  .ex-rota b{color:var(--ink);font-size:12px}
+  .ex-prod{font-size:16.5px;font-weight:800;margin:10px 0 2px;line-height:1.25}
+  .ex-cod{font-size:12.5px;color:var(--muted)}
+  .ex-st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;padding:5px 10px;border-radius:999px}
+  .ex-st.pend{background:#FFF4CC;color:#6A4D00} .ex-st.ok{background:#E3F4E8;color:#118A3E} .ex-st.rec{background:#FDE3E1;color:#A50E13} .ex-st.can{background:#F0ECE6;color:#6B6B75}
+  body.escuro .ex-st.pend{background:#3A3000;color:#FFE27A} body.escuro .ex-st.ok{background:#0F2A18;color:#4ADE80} body.escuro .ex-st.rec{background:#3A1214;color:#FF8A8E} body.escuro .ex-st.can{background:#2A2A30;color:#B5B5BD}
+  .ex-tl{margin:12px 0 0;padding:0 0 0 18px;position:relative;font-size:13px}
+  .ex-tl::before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:2px;background:#E8E4DE;border-radius:1px}
+  body.escuro .ex-tl::before{background:#2E2E33}
+  .ex-tl div{position:relative;padding:2px 0 8px} .ex-tl div::before{content:"";position:absolute;left:-17px;top:6px;width:10px;height:10px;border-radius:5px;background:#C9C3BA}
+  .ex-tl div.ok::before{background:#118A3E} .ex-tl div.rec::before{background:var(--red)} .ex-tl div.pend::before{background:#E0A100;box-shadow:0 0 0 4px rgba(224,161,0,.18)}
+  .ex-tl small{color:var(--muted)} .ex-tl em{display:block;font-style:normal;color:var(--ink);background:var(--bg);border-radius:10px;padding:6px 9px;margin-top:4px}
+  .ex-home{background:var(--card);border-radius:28px;padding:18px;margin-top:12px;border:2px solid #FFD666;position:relative;overflow:hidden}
+  body.escuro .ex-home{border-color:#6A4D00}
+  .ex-home .cab{display:flex;align-items:center;gap:10px} .ex-home .cab b{font-size:16px;flex:1}
+  .ex-home .cab .ic{width:38px;height:38px;border-radius:19px;background:#FFF4CC;color:#6A4D00;display:grid;place-items:center}
+  body.escuro .ex-home .cab .ic{background:#3A3000;color:#FFE27A}
+  .ex-home .cab .ic svg{width:20px;height:20px}
+  .ex-home .lin{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;padding:7px 0;border-top:1px solid var(--bg)}
+  .ex-home .lin span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .ex-home .lin small{color:var(--muted);white-space:nowrap}
+  .ex-home button.ir{width:100%;margin-top:10px;border:0;border-radius:16px;background:var(--ink);color:var(--card);padding:12px;font-family:inherit;font-weight:800;font-size:14px;cursor:pointer}
+  .ex-f{display:grid;gap:10px}
+  .ex-f label{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700;color:#6B6B75}
+  .ex-f input,.ex-f textarea{padding:12px;border-radius:14px;border:1.5px solid #E3DFD8;font-size:16px;font-family:inherit;background:#fff;color:#1C1C22;min-width:0}
+  .ex-f textarea{min-height:64px;resize:vertical}
+  .ex-sug{display:grid;gap:4px;max-height:220px;overflow:auto;margin-top:4px}
+  .ex-sug button{display:flex;justify-content:space-between;gap:10px;text-align:left;border:1.5px solid #EEE9E2;background:#fff;border-radius:12px;padding:9px 11px;font-family:inherit;font-size:13.5px;cursor:pointer;color:#1C1C22}
+  .ex-sug button small{color:#6B6B75;white-space:nowrap}
+  .ex-sug button.on{border-color:var(--red);background:#FFF5F5}
+  .ex-qtd{display:flex;align-items:center;gap:10px}
+  .ex-qtd button{width:40px;height:40px;border-radius:20px;border:1.5px solid #E3DFD8;background:#fff;font-size:20px;font-weight:700;cursor:pointer;color:#1C1C22}
+  .ex-qtd b{min-width:34px;text-align:center;font-size:18px}
+  .ex-lojas{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+  .ex-lojas button{border:2px solid #E3DFD8;background:#fff;border-radius:14px;padding:11px 8px;font-family:inherit;font-weight:800;font-size:13.5px;cursor:pointer;color:#1C1C22;text-align:left}
+  .ex-lojas button small{display:block;font-weight:600;color:#6B6B75;font-size:11px}
+  .ex-lojas button.on{border-color:var(--red);background:#FFF5F5}
+  .ex-motivos{display:flex;flex-wrap:wrap;gap:6px}
+  .ex-motivos button{border:1.5px solid #E3DFD8;background:#fff;border-radius:999px;padding:7px 11px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;color:#1C1C22}
+  .ex-motivos button.on{border-color:var(--red);color:var(--red);background:#FFF5F5}
+  body.escuro .ex-f input,body.escuro .ex-f textarea,body.escuro .ex-sug button,body.escuro .ex-qtd button,body.escuro .ex-lojas button,body.escuro .ex-motivos button{background:#1F1F23;border-color:#34343A;color:var(--ink)}
+  body.escuro .ex-sug button.on,body.escuro .ex-lojas button.on,body.escuro .ex-motivos button.on{background:#3A1214;border-color:#FF6B70}
+  .cesta-salvos{display:inline-flex;align-items:center;gap:6px}
+</style>`);
+ICO.salvo = '<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/>';
+ICO.caixa = '<path d="M3 7.5L12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5L12 12l9-4.5M12 12v9"/>';
+ICO.wa = '<path d="M20.5 11.6a8.5 8.5 0 0 1-12.6 7.4L3.5 20.5l1.6-4.2A8.5 8.5 0 1 1 20.5 11.6z"/><path d="M9 8.5c.2 2.9 2.6 5.3 5.5 5.5l1.2-1.3-1.8-.9-.9.8a4 4 0 0 1-2.1-2.1l.8-.9-.9-1.8z"/>';
+ICO.lupa = ICO.lupa || '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>';
+ICO.lixo = '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>';
+ICO.ok = '<path d="M5 12.5l4.5 4.5L19 7.5"/>';
+ICO.xis = '<path d="M6 6l12 12M18 6L6 18"/>';
+ICO.abrir = '<path d="M4 6h16M4 12h16M4 18h10"/>';
+Object.assign(ERROS, { INFORME_CLIENTE: "Digite o nome do cliente.", CESTA_VAZIA: "A cesta está vazia.", INFORME_PRODUTO: "Escolha ou digite o produto.",
+  LOJA_INVALIDA: "Escolha a loja.", MESMA_LOJA: "Escolha outra loja: essa é a sua.", INFORME_MOTIVO: "Explique o motivo da recusa.",
+  JA_RESPONDIDA: "Essa encomenda já foi respondida por outra pessoa.", NAO_PODE_CANCELAR: "Essa encomenda não pode mais ser cancelada.", NAO_PODE_EXCLUIR: "Você não pode excluir esse orçamento." });
+const numLoja = l => LOJAS.indexOf(l) + 1;
+const quandoRel = iso => { if (!iso) return ""; const d = new Date(iso), m = Math.round((Date.now() - d) / 60000);
+  if (m < 1) return "agora"; if (m < 60) return `há ${m} min`; if (m < 600 && d.toDateString() === new Date().toDateString()) return `há ${Math.round(m / 60)} h`;
+  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); };
+const diaTxt = iso => { const d = new Date(iso), h = new Date(), o = new Date(Date.now() - 864e5);
+  if (d.toDateString() === h.toDateString()) return "HOJE"; if (d.toDateString() === o.toDateString()) return "ONTEM";
+  return d.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" }).toUpperCase(); };
+const foneFmt = n => { const d = String(n || "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, ""); if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`; if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`; return d; };
+function folha(html, aoAbrir){
+  const ov = document.createElement("div"); ov.className = "overlay"; ov.innerHTML = `<div class="sheet" role="dialog">${html}</div>`;
+  document.body.appendChild(ov); ov.onclick = e => { if (e.target === ov) ov.remove(); }; if (aoAbrir) aoAbrir(ov); return ov;
+}
+
+/* ===== contagem animada nos rankings ===== */
+function contaValores(box){
+  if (!box) return;
+  box.querySelectorAll("*").forEach(el => { if (el.children.length) return; const t = el.textContent.trim(), m = /^R\$\s?([\d.]+,\d{2})$/.exec(t); if (!m) return;
+    const alvo = Number(m[1].replace(/\./g, "").replace(",", ".")); if (!(alvo > 0)) return;
+    const ini = performance.now(), dur = 1100 + Math.min(600, alvo / 400);
+    const passo = a => { const x = Math.min(1, (a - ini) / dur), e = 1 - Math.pow(1 - x, 3); el.textContent = brl(alvo * e); if (x < 1 && el.isConnected) requestAnimationFrame(passo); else el.textContent = t; };
+    requestAnimationFrame(passo); });
+}
+const abreRankingAnt = abreRanking;
+abreRanking = async function(...a){ const r = await abreRankingAnt.apply(this, a); contaValores(document.getElementById("rkResumo")); contaValores(document.getElementById("rkLista")); return r; };
+const abreRedeAnt = abreRede;
+abreRede = async function(...a){ const r = await abreRedeAnt.apply(this, a); contaValores(document.getElementById("rdResumo")); contaValores(document.getElementById("rdLista")); return r; };
+
+/* ===== ORÇAMENTOS SALVOS ===== */
+NOVAS.push("viewOrc", "viewEnc");
+document.querySelector(".app").insertAdjacentHTML("beforeend", `<main id="viewOrc" class="hidden">
+  <div class="h-top"><button class="rbtn js-menu" aria-label="Abrir menu">${svg("menu")}</button></div>
+  <div class="r-tit"><small>ATENDIMENTO</small><h1>Orçamentos salvos</h1><p id="orSub"></p></div>
+  <label class="ex-busca">${svg("lupa")}<input id="orBusca" placeholder="Buscar por cliente, telefone ou produto" autocomplete="off"></label>
+  <div class="ex-lista" id="orLista"></div>
+</main>
+<main id="viewEnc" class="hidden">
+  <div class="h-top"><button class="rbtn js-menu" aria-label="Abrir menu">${svg("menu")}</button></div>
+  <div class="r-tit"><small id="enLoja">ENCOMENDAS ENTRE LOJAS</small><h1>Encomendas</h1><p id="enSub"></p></div>
+  <button class="ex-add" id="enNova">${svg("caixa")}Pedir produto de outra loja</button>
+  <div class="ex-seg" id="enSeg"></div>
+  <div id="enFiltros"></div>
+  <div class="ex-lista" id="enLista"></div>
+</main>`);
+/* botão na cesta */
+(function(){
+  const copiar = document.getElementById("cestaCopiar"); if (!copiar) return;
+  copiar.parentElement.insertAdjacentHTML("afterend", `<div class="row"><button class="bigbtn btn-ghost" id="cestaGuardar" style="font-size:15px">${svg("salvo")}Guardar orçamento do cliente</button></div>`);
+  const top = document.querySelector("#viewCesta .cesta-top h2");
+  if (top) top.insertAdjacentHTML("afterend", `<button class="mini cesta-salvos" id="cestaSalvos">${svg("salvo").replace("<svg ", '<svg style="width:15px;height:15px" ')}Salvos</button>`);
+  document.getElementById("cestaGuardar").onclick = () => guardarOrc();
+  document.getElementById("cestaSalvos").onclick = () => abreOrc();
+})();
+let ORC = [], orcAtual = null;   // orcAtual: {id, cliente, whatsapp} quando a cesta veio de um orçamento salvo
+function guardarOrc(){
+  if (!CESTA.length){ toast("A cesta está vazia."); return; }
+  const t = cestaTotal(); if (orcAtual && !orcAtual.k) orcAtual = null; const ed = orcAtual;
+  folha(`<h3 style="margin:0 0 4px;font-size:20px">Guardar orçamento</h3>
+    <p style="margin:0 0 12px;color:#6B6B75;font-size:14px">${CESTA.length} ${CESTA.length === 1 ? "item" : "itens"} · total ${fmt(t.total)}</p>
+    <div class="ex-f"><label>Nome do cliente *<input id="ogNome" maxlength="80" autocomplete="off" value="${esc(ed ? ed.cliente : "")}" placeholder="Ex.: Dona Maria (Bairro Centro)"></label>
+    <label>WhatsApp do cliente<input id="ogWa" inputmode="tel" autocomplete="off" value="${esc(ed ? foneFmt(ed.whatsapp) : "")}" placeholder="(86) 9 9999-9999"></label></div>
+    ${ed ? `<label class="entrega" style="margin-top:10px"><input type="checkbox" id="ogNovo"><span>Salvar como um orçamento novo<small style="display:block;color:#6B6B75;font-weight:500;font-size:12px">Desmarcado, atualiza o orçamento de ${esc(ed.cliente)}</small></span></label>` : ""}
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="ogNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="ogSim" style="font-size:15px;padding:12px">Guardar</button></div>`, ov => {
+    const wa = ov.querySelector("#ogWa"); setTimeout(() => ov.querySelector("#ogNome").focus(), 60);
+    wa.oninput = () => { const d = wa.value.replace(/\D/g, "").slice(0, 11); wa.value = d.length > 2 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length > 10 ? 7 : 6)}${d.length > 6 ? "-" + d.slice(d.length > 10 ? 7 : 6) : ""}` : d; };
+    ov.querySelector("#ogNo").onclick = () => ov.remove();
+    ov.querySelector("#ogSim").onclick = async () => {
+      const nome = ov.querySelector("#ogNome").value.trim(), fone = wa.value.replace(/\D/g, "");
+      if (nome.length < 2){ toast("Digite o nome do cliente."); return; }
+      if (fone && fone.length < 10){ toast("WhatsApp incompleto: coloque o DDD e o número."); return; }
+      const b = ov.querySelector("#ogSim"); b.disabled = true; b.textContent = "Guardando…";
+      try{
+        const novo = !ed || nome !== ed.cliente || (ov.querySelector("#ogNovo") && ov.querySelector("#ogNovo").checked);
+        const r = await rpc("orc_salvar", { p_token: SESSION.token, p_id: novo ? null : ed.id, p_cliente: nome, p_whatsapp: fone, p_itens: JSON.parse(JSON.stringify(CESTA)),
+          p_total: Math.round(t.total * 100) / 100, p_texto: textoOrcamento(), p_cfg: { entrega: !!ENTREGA, mtotal: !!MTOTAL } });
+        orcAtual = { id: r.id, cliente: nome, whatsapp: fone, k: assinaCesta() }; ov.remove();
+        confirmBox(`Orçamento de <b>${esc(nome)}</b> guardado.${fone ? "<br>Quer mandar agora pelo WhatsApp?" : ""}`, () => { if (fone) mandaWhats({ cliente: nome, whatsapp: fone, texto: textoOrcamento() }); else abreOrc(); },
+          { title: "Guardado ✅", no: "Fechar", yes: fone ? "Mandar no WhatsApp" : "Ver salvos" });
+      }catch(e){ b.disabled = false; b.textContent = "Guardar"; toast(msgErro(e)); }
+    };
+  });
+}
+/* a cesta só continua "ligada" ao orçamento salvo enquanto não for esvaziada */
+const assinaCesta = () => CESTA.map(x => x.k).join("|");
+const salvaCestaEx = salvaCesta;
+salvaCesta = function(){ salvaCestaEx(); if (!CESTA.length) orcAtual = null; };
+function mandaWhats(o){
+  const txt = `Olá, ${String(o.cliente).split(/\s+/)[0]}! 👋\n\n` + (o.texto || "");
+  try{ navigator.clipboard.writeText(txt); }catch(e){}
+  let d = String(o.whatsapp || "").replace(/\D/g, ""); if (d.length === 10 || d.length === 11) d = "55" + d;
+  window.open((d ? `https://wa.me/${d}` : "https://wa.me/") + "?text=" + encodeURIComponent(txt), "_blank");
+  toast("Abrindo o WhatsApp. A mensagem também foi copiada.");
+}
+async function abreOrc(){
+  show("viewOrc"); document.getElementById("orSub").textContent = "Carregando…";
+  try{ ORC = await rpc("orc_listar", { p_token: SESSION.token }) || []; }catch(e){ ORC = []; toast(msgErro(e)); }
+  desenhaOrc();
+}
+function desenhaOrc(){
+  const q = normEx(document.getElementById("orBusca").value), p = perfil();
+  const l = ORC.filter(o => !q || normEx(o.cliente + " " + o.whatsapp + " " + (o.itens || []).map(x => x.snap && x.snap.d).join(" ")).includes(q));
+  document.getElementById("orSub").textContent = ORC.length ? `${ORC.length} ${ORC.length === 1 ? "orçamento guardado" : "orçamentos guardados"}${p === "admin" ? " · todas as lojas" : p === "gerente" ? " · da loja" : ""}` : "Nenhum orçamento guardado ainda";
+  document.getElementById("orLista").innerHTML = l.length ? l.map(o => { const it = o.itens || [];
+    return `<div class="ex-card"><div class="ex-cab"><div class="ex-av">${esc(iniciais(o.cliente))}</div><div class="g"><b>${esc(o.cliente)}</b><small>${o.whatsapp ? "📱 " + esc(foneFmt(o.whatsapp)) + " · " : ""}${quandoRel(o.atualizado_em)}${o.meu ? "" : " · por " + esc(primeiroNome(o.colaborador)) + (p === "admin" ? " (" + esc(o.loja) + ")" : "")}</small></div><span class="ex-tag">${svg("salvo").replace("<svg ", '<svg style="width:12px;height:12px" ')}CLIENTE</span></div>
+      <div class="ex-itens">${it.slice(0, 4).map(x => `<div><span>${x.q}x ${esc(resumo((x.snap || {}).d || ""))}</span><em>${fmt(((x.snap || {}).pp ?? (x.snap || {}).p) * x.q)}</em></div>`).join("")}${it.length > 4 ? `<div><em>+ ${it.length - 4} ${it.length - 4 === 1 ? "item" : "itens"}</em></div>` : ""}</div>
+      <div class="ex-tot"><span>${it.reduce((a, x) => a + x.q, 0)} un.</span><b>${fmt(Number(o.total || 0))}</b></div>
+      <div class="ex-acoes"><button class="wa" data-owa="${o.id}">${svg("wa")}WhatsApp</button><button data-oab="${o.id}">${svg("cesta")}Abrir na cesta</button>${o.meu || p === "admin" ? `<button class="x" data-oex="${o.id}" aria-label="Excluir">${svg("lixo")}</button>` : ""}</div></div>`; }).join("")
+    : `<div class="ex-vazio">${svg("salvo")}${ORC.length ? "Nada encontrado com essa busca." : "Monte a cesta e toque em <b>Guardar orçamento do cliente</b>."}</div>`;
+  const L = document.getElementById("orLista"), ach = id => ORC.find(o => o.id === +id);
+  L.querySelectorAll("[data-owa]").forEach(b => b.onclick = () => mandaWhats(ach(b.dataset.owa)));
+  L.querySelectorAll("[data-oab]").forEach(b => b.onclick = () => { const o = ach(b.dataset.oab);
+    const abre = () => { CESTA = JSON.parse(JSON.stringify(o.itens || [])); salvaCesta(); orcAtual = { id: o.id, cliente: o.cliente, whatsapp: o.whatsapp, k: "aberto" }; irPara("cesta"); setTimeout(() => { try{ renderCesta(); }catch(e){} toast(`Orçamento de ${o.cliente} na cesta.`); }, 300); };
+    if (CESTA.length) confirmBox("A cesta atual será substituída por este orçamento.", abre, { yes: "Abrir" }); else abre(); });
+  L.querySelectorAll("[data-oex]").forEach(b => b.onclick = () => { const o = ach(b.dataset.oex);
+    confirmBox(`Excluir o orçamento de <b>${esc(o.cliente)}</b>?`, async () => { try{ await rpc("orc_excluir", { p_token: SESSION.token, p_id: o.id }); ORC = ORC.filter(x => x.id !== o.id); if (orcAtual && orcAtual.id === o.id) orcAtual = null; desenhaOrc(); toast("Orçamento excluído."); }catch(e){ toast(msgErro(e)); } }, { yes: "Excluir" }); });
+}
+document.getElementById("orBusca").oninput = () => desenhaOrc();
+const normEx = t => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+/* ===== ENCOMENDAS ENTRE FILIAIS ===== */
+let ENC = null, encAba = "pend", encFil = { loja: "", st: "", dias: 7 };
+const ehAdm = () => perfil() === "admin";
+const stEnc = e => e.status === "pendente" ? `<span class="ex-st pend">⏳ Aguardando ${esc(e.loja_destino)}</span>` : e.status === "transferido" ? `<span class="ex-st ok">${svg("ok").replace("<svg ", '<svg style="width:13px;height:13px" ')}Transferido</span>` : e.status === "recusado" ? `<span class="ex-st rec">Recusado</span>` : `<span class="ex-st can">Cancelado</span>`;
+function cardEnc(e, modo){
+  const eu = ENC && ENC.eu;
+  const tl = `<div class="ex-tl"><div class="${e.status === "pendente" ? "pend" : "ok"}"><b>${esc(primeiroNome(e.solicitante))}</b> pediu <small>· ${esc(e.loja_origem)} · ${quandoRel(e.criado_em)}</small>${e.obs ? `<em>“${esc(e.obs)}”</em>` : ""}</div>
+    ${e.status === "transferido" ? `<div class="ok"><b>${esc(primeiroNome(e.respondido_por))}</b> transferiu <small>· ${esc(e.loja_destino)} · ${quandoRel(e.respondido_em)}</small></div>` :
+      e.status === "recusado" ? `<div class="rec"><b>${esc(primeiroNome(e.respondido_por))}</b> recusou <small>· ${esc(e.loja_destino)} · ${quandoRel(e.respondido_em)}</small><em>Motivo: ${esc(e.motivo || "")}</em></div>` :
+      e.status === "cancelado" ? `<div><b>${esc(primeiroNome(e.respondido_por))}</b> cancelou <small>· ${quandoRel(e.respondido_em)}</small></div>` :
+      `<div class="pend">Aguardando alguém de <b>${esc(e.loja_destino)}</b> responder</div>`}</div>`;
+  const acoes = modo === "pend" && e.status === "pendente" ? `<div class="ex-acoes"><button class="ok" data-etr="${e.id}">${svg("ok")}Transferido</button><button class="no" data-erc="${e.id}">${svg("xis")}Recusar</button></div>`
+    : e.status === "pendente" && (e.solicitante_id === eu || ehAdm()) ? `<div class="ex-acoes"><button class="no" data-ecn="${e.id}">Cancelar pedido</button></div>` : "";
+  return `<div class="ex-card"><div class="ex-rota"><b>${numLoja(e.loja_origem)} · ${esc(e.loja_origem)}</b><i></i>${svg("caixa").replace("<svg ", '<svg style="width:15px;height:15px;color:var(--red)" ')}<i></i><b>${numLoja(e.loja_destino)} · ${esc(e.loja_destino)}</b></div>
+    <div class="ex-prod">${e.qtd > 1 ? e.qtd + "x " : ""}${esc(e.descricao)}</div><div class="ex-cod">${e.codigo ? "Cód. " + esc(e.codigo) + " · " : ""}${stEnc(e)}</div>${tl}${acoes}</div>`;
+}
+async function carregaEnc(){
+  if (!SESSION) return null;
+  try{ ENC = await rpc("enc_minhas", { p_token: SESSION.token }); }catch(e){ return null; }
+  pintaEncHome(); badgeEnc(); return ENC;
+}
+async function abreEnc(aba){
+  show("viewEnc"); if (aba) encAba = aba;
+  if (ehAdm()){ encAba = encAba === "pend" ? "todas" : encAba; }
+  document.getElementById("enSub").textContent = "Carregando…";
+  if (ehAdm()) await carregaEncAdm(); else await carregaEnc();
+  desenhaEnc();
+}
+let ENCADM = [];
+async function carregaEncAdm(){
+  const fim = new Date(), ini = new Date(Date.now() - (encFil.dias - 1) * 864e5), iso = d => d.toLocaleDateString("sv-SE", { timeZone: "America/Fortaleza" });
+  try{ ENCADM = await rpc("enc_admin", { p_token: SESSION.token, p_inicio: iso(ini), p_fim: iso(fim) }) || []; }catch(e){ ENCADM = []; toast(msgErro(e)); }
+}
+function desenhaEnc(){
+  const L = document.getElementById("enLista"), seg = document.getElementById("enSeg"), fil = document.getElementById("enFiltros");
+  document.getElementById("enNova").style.display = ehAdm() ? "none" : "";
+  let lista = [], vazio = "";
+  if (ehAdm()){
+    document.getElementById("enLoja").textContent = "ADMINISTRADOR · TODAS AS LOJAS";
+    const cont = s => ENCADM.filter(e => (!encFil.loja || e.loja_destino === encFil.loja || e.loja_origem === encFil.loja) && (!s || e.status === s)).length;
+    seg.innerHTML = [["", "Todas"], ["pendente", "Pendentes"], ["transferido", "Concluídas"], ["recusado", "Recusadas"]].map(([k, t]) => `<button class="${encFil.st === k ? "on" : ""}" data-est="${k}">${t}${k === "pendente" && cont("pendente") ? `<span class="ex-badge">${cont("pendente")}</span>` : ""}</button>`).join("");
+    fil.innerHTML = `<div class="ex-chips">${[["", "Todas as lojas"]].concat(LOJAS.map(l => [l, numLoja(l) + " · " + l])).map(([k, t]) => `<button class="${encFil.loja === k ? "on" : ""}" data-elj="${k}">${t}</button>`).join("")}</div>
+      <div class="ex-chips">${[[1, "Hoje"], [7, "7 dias"], [30, "30 dias"], [90, "90 dias"]].map(([d, t]) => `<button class="${encFil.dias === d ? "on" : ""}" data-edi="${d}">${t}</button>`).join("")}</div>`;
+    lista = ENCADM.filter(e => (!encFil.loja || e.loja_destino === encFil.loja || e.loja_origem === encFil.loja) && (!encFil.st || e.status === encFil.st));
+    const n = s => ENCADM.filter(e => e.status === s).length;
+    document.getElementById("enSub").textContent = `${n("pendente")} pendentes · ${n("transferido")} concluídas · ${n("recusado")} recusadas`;
+    vazio = "Nenhuma encomenda nesse filtro.";
+  } else {
+    const E = ENC || { pendentes: [], historico: [] }, eu = E.eu;
+    document.getElementById("enLoja").textContent = `LOJA ${numLoja(SESSION.loja)} · ${String(SESSION.loja || "").toUpperCase()}`;
+    const minhas = E.historico.filter(e => e.solicitante_id === eu), hist = E.historico.filter(e => e.status !== "pendente");
+    seg.innerHTML = [["pend", "Pendências", E.pendentes.length], ["minhas", "Meus pedidos", minhas.filter(e => e.status === "pendente").length], ["hist", "Histórico", 0]]
+      .map(([k, t, c]) => `<button class="${encAba === k ? "on" : ""}" data-eab="${k}">${t}${c ? `<span class="ex-badge">${c}</span>` : ""}</button>`).join("");
+    fil.innerHTML = "";
+    lista = encAba === "pend" ? E.pendentes : encAba === "minhas" ? minhas : hist;
+    vazio = encAba === "pend" ? `Nenhum pedido de outra loja para a ${esc(SESSION.loja)} agora. 👏` : encAba === "minhas" ? "Você ainda não pediu nada de outra loja." : "As transferências que você pedir ou atender aparecem aqui.";
+    document.getElementById("enSub").textContent = E.pendentes.length ? `${E.pendentes.length} ${E.pendentes.length === 1 ? "pedido aguardando" : "pedidos aguardando"} a sua loja` : "Peça produtos de outras filiais e acompanhe aqui";
+  }
+  let html = "", dia = "";
+  const modo = ehAdm() ? "adm" : encAba;
+  lista.forEach(e => { const dd = diaTxt(e.criado_em); if (modo !== "pend" && dd !== dia){ dia = dd; html += `<div class="ex-dia">${dd}</div>`; } html += cardEnc(e, modo === "adm" ? "pend" : modo); });
+  L.innerHTML = html || `<div class="ex-vazio">${svg("caixa")}${vazio}</div>`;
+  seg.querySelectorAll("[data-eab]").forEach(b => b.onclick = () => { encAba = b.dataset.eab; desenhaEnc(); });
+  seg.querySelectorAll("[data-est]").forEach(b => b.onclick = () => { encFil.st = b.dataset.est; desenhaEnc(); });
+  fil.querySelectorAll("[data-elj]").forEach(b => b.onclick = () => { encFil.loja = b.dataset.elj; desenhaEnc(); });
+  fil.querySelectorAll("[data-edi]").forEach(b => b.onclick = async () => { encFil.dias = +b.dataset.edi; await carregaEncAdm(); desenhaEnc(); });
+  L.querySelectorAll("[data-etr]").forEach(b => b.onclick = () => responderEnc(+b.dataset.etr, "transferido"));
+  L.querySelectorAll("[data-erc]").forEach(b => b.onclick = () => responderEnc(+b.dataset.erc, "recusado"));
+  L.querySelectorAll("[data-ecn]").forEach(b => b.onclick = () => confirmBox("Cancelar este pedido?", async () => { try{ await rpc("enc_cancelar", { p_token: SESSION.token, p_id: +b.dataset.ecn }); toast("Pedido cancelado."); abreEnc(); }catch(e){ toast(msgErro(e)); } }, { yes: "Cancelar pedido", no: "Voltar" }));
+}
+function achaEnc(id){ return ((ENC && ENC.pendentes) || []).concat((ENC && ENC.historico) || [], ENCADM).find(e => e.id === id); }
+function responderEnc(id, st){
+  const e = achaEnc(id); if (!e) return;
+  if (st === "transferido"){
+    confirmBox(`Confirmar que <b>${e.qtd > 1 ? e.qtd + "x " : ""}${esc(e.descricao)}</b> foi transferido para <b>${esc(primeiroNome(e.solicitante))}</b> (${esc(e.loja_origem)})?`, async () => {
+      try{ await rpc("enc_responder", { p_token: SESSION.token, p_id: id, p_status: "transferido", p_motivo: null }); toast("Transferência registrada. ✅"); await abreEnc(); }catch(x){ toast(msgErro(x)); abreEnc(); } },
+      { title: "Transferido", yes: "Confirmar" });
+    return;
+  }
+  const MOT = ["Sem estoque", "Estoque só para a loja", "Produto vencido ou avariado", "Quantidade insuficiente", "Não trabalhamos com esse produto"];
+  folha(`<h3 style="margin:0 0 4px;font-size:20px">Recusar pedido</h3><p style="margin:0 0 12px;color:#6B6B75;font-size:14px">${esc(e.descricao)} · pedido por ${esc(primeiroNome(e.solicitante))} (${esc(e.loja_origem)})</p>
+    <div class="ex-motivos">${MOT.map(m => `<button data-mot="${esc(m)}">${esc(m)}</button>`).join("")}</div>
+    <div class="ex-f" style="margin-top:10px"><label>Motivo da recusa *<textarea id="rcMot" maxlength="300" placeholder="Explique para quem pediu"></textarea></label></div>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="rcNo" style="font-size:15px;padding:12px">Voltar</button><button class="bigbtn btn-red" id="rcSim" style="font-size:15px;padding:12px">Recusar</button></div>`, ov => {
+    const ta = ov.querySelector("#rcMot");
+    ov.querySelectorAll("[data-mot]").forEach(b => b.onclick = () => { ov.querySelectorAll("[data-mot]").forEach(x => x.classList.toggle("on", x === b)); ta.value = b.dataset.mot; ta.focus(); });
+    ov.querySelector("#rcNo").onclick = () => ov.remove();
+    ov.querySelector("#rcSim").onclick = async () => { if (ta.value.trim().length < 3){ toast("Explique o motivo da recusa."); return; }
+      try{ await rpc("enc_responder", { p_token: SESSION.token, p_id: id, p_status: "recusado", p_motivo: ta.value.trim() }); ov.remove(); toast("Recusa registrada."); abreEnc(); }catch(x){ toast(msgErro(x)); } };
+  });
+}
+function novaEnc(){
+  const L = { loja: "", prod: null, qtd: 1 };
+  folha(`<h3 style="margin:0 0 4px;font-size:20px">Pedir produto de outra loja</h3><p style="margin:0 0 12px;color:#6B6B75;font-size:14px">Todos da loja escolhida recebem o pedido.</p>
+    <div class="ex-f"><label>De qual loja?<div class="ex-lojas">${LOJAS.filter(l => l !== SESSION.loja).map(l => `<button type="button" data-lj="${esc(l)}">Loja ${numLoja(l)}<small>${esc(l)}</small></button>`).join("")}</div></label>
+    <label>Produto (código de barras ou nome)<input id="ncBusca" autocomplete="off" placeholder="Ex.: 7896… ou losartana 50"></label><div class="ex-sug" id="ncSug"></div>
+    <label>Quantidade<div class="ex-qtd"><button type="button" id="ncMenos">−</button><b id="ncQ">1</b><button type="button" id="ncMais">+</button></div></label>
+    <label>Observação (opcional)<input id="ncObs" maxlength="300" placeholder="Ex.: cliente aguardando, mandar no malote"></label></div>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="ncNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="ncSim" style="font-size:15px;padding:12px">Enviar pedido</button></div>`, ov => {
+    const q = s => ov.querySelector(s), sug = q("#ncSug"), inp = q("#ncBusca");
+    ov.querySelectorAll("[data-lj]").forEach(b => b.onclick = () => { L.loja = b.dataset.lj; ov.querySelectorAll("[data-lj]").forEach(x => x.classList.toggle("on", x === b)); });
+    const pinta = () => { const t = inp.value.trim(); if (t.length < 2){ sug.innerHTML = ""; return; }
+      const dg = t.replace(/\D/g, ""); let res = [];
+      if (dg.length >= 6 && dg.length === t.replace(/\s/g, "").length){ const it = DB.items[normCode(dg)]; if (it) res = [it]; }
+      else { try{ res = searchName(t).slice(0, 8); }catch(e){ res = []; } }
+      sug.innerHTML = res.map(it => `<button type="button" data-pc="${esc(it.c)}" class="${L.prod && L.prod.c === it.c ? "on" : ""}"><span>${esc(it.d)}</span><small>${esc(it.c)}</small></button>`).join("") +
+        (res.length ? "" : `<small style="color:#6B6B75">Não achei na base. O pedido vai com o texto digitado.</small>`);
+      sug.querySelectorAll("[data-pc]").forEach(b => b.onclick = () => { L.prod = res.find(x => String(x.c) === b.dataset.pc); inp.value = L.prod.d; sug.innerHTML = `<button type="button" class="on"><span>${esc(L.prod.d)}</span><small>${esc(L.prod.c)}</small></button>`; }); };
+    inp.oninput = () => { L.prod = null; pinta(); };
+    q("#ncMenos").onclick = () => { L.qtd = Math.max(1, L.qtd - 1); q("#ncQ").textContent = L.qtd; };
+    q("#ncMais").onclick = () => { L.qtd = Math.min(999, L.qtd + 1); q("#ncQ").textContent = L.qtd; };
+    q("#ncNo").onclick = () => ov.remove();
+    q("#ncSim").onclick = async () => {
+      if (!L.loja){ toast("Escolha de qual loja."); return; }
+      const desc = L.prod ? L.prod.d : inp.value.trim(); if (desc.length < 3){ toast("Escolha ou digite o produto."); inp.focus(); return; }
+      const b = q("#ncSim"); b.disabled = true; b.textContent = "Enviando…";
+      try{ await rpc("enc_criar", { p_token: SESSION.token, p_loja_destino: L.loja, p_codigo: L.prod ? String(L.prod.c) : (/^\d{6,}$/.test(inp.value.trim()) ? inp.value.trim() : null), p_descricao: desc, p_qtd: L.qtd, p_obs: q("#ncObs").value });
+        ov.remove(); toast(`Pedido enviado para ${L.loja}. 📦`); encAba = "minhas"; abreEnc(); }
+      catch(e){ b.disabled = false; b.textContent = "Enviar pedido"; toast(msgErro(e)); }
+    };
+  });
+}
+document.getElementById("enNova").onclick = () => novaEnc();
+/* aviso fixo na tela inicial enquanto houver pedido para a loja */
+(function(){ const d = document.createElement("div"); d.id = "hEnc"; const lado = document.querySelector("#hLado > div"); if (lado) lado.prepend(d); else document.getElementById("hCard").after(d); })();
+function pintaEncHome(){
+  const el = document.getElementById("hEnc"); if (!el) return;
+  const P = (ENC && ENC.pendentes) || [];
+  if (!SESSION || ehAdm() || !P.length){ el.innerHTML = ""; return; }
+  el.innerHTML = `<div class="ex-home"><div class="cab"><span class="ic">${svg("caixa")}</span><b>Pendências: ${P.length} ${P.length === 1 ? "pedido" : "pedidos"} de outras lojas</b><span class="ex-badge">${P.length}</span></div>
+    ${P.slice(0, 3).map(e => `<div class="lin"><span>${e.qtd > 1 ? e.qtd + "x " : ""}${esc(e.descricao)}</span><small>${esc(primeiroNome(e.solicitante))} · ${esc(e.loja_origem)} · ${quandoRel(e.criado_em)}</small></div>`).join("")}
+    ${P.length > 3 ? `<div class="lin"><small>+ ${P.length - 3} ${P.length - 3 === 1 ? "pedido" : "pedidos"}</small></div>` : ""}
+    <button class="ir" id="hEncIr">Responder agora</button></div>`;
+  document.getElementById("hEncIr").onclick = () => irPara("enc");
+}
+function badgeEnc(){
+  const n = ((ENC && ENC.pendentes) || []).length;
+  document.querySelectorAll('[data-ir="enc"],[data-sbir="enc"]').forEach(b => { let s = b.querySelector(".ex-badge"); if (!n){ if (s) s.remove(); return; } if (!s){ s = document.createElement("span"); s.className = "ex-badge"; b.appendChild(s); } s.textContent = n; });
+}
+/* menu: itens novos */
+const itensMenuAnt = itensMenu;
+itensMenu = function(){ const I = itensMenuAnt(), i = I.findIndex(x => x[0] === "cesta"); I.splice(i + 1, 0, ["orc", "salvo", "Orçamentos salvos"], ["enc", "caixa", "Encomendas"]); return I; };
+const gruposDeskAnt = gruposDesk;
+gruposDesk = function(){ const G = gruposDeskAnt(); const a = G.find(g => g.k === "menu"); if (a){ const i = a.it.findIndex(x => x[0] === "cesta"); a.it.splice(i + 1, 0, ["orc", "salvo", "Orçamentos salvos"], ["enc", "caixa", "Encomendas"]); }
+  G.forEach(g => g.it.forEach(x => { if (x[0] === "conc") x[2] = "Conciliação do caixa"; })); return G; };
+const marcadoDeskAnt = marcadoDesk;
+marcadoDesk = function(){ return atual === "viewOrc" ? "orc" : atual === "viewEnc" ? "enc" : marcadoDeskAnt(); };
+const desenhaGavetaEx = desenhaGaveta;
+desenhaGaveta = function(){ desenhaGavetaEx(); const nav = document.getElementById("gvNav"); const mk = atual === "viewOrc" ? "orc" : atual === "viewEnc" ? "enc" : null;
+  if (mk && nav) nav.querySelectorAll("[data-ir]").forEach(b => b.classList.toggle("on", b.dataset.ir === mk));
+  badgeEnc(); };
+const irParaAnt = irPara;
+irPara = function(dest){ if (dest === "orc" || dest === "enc"){ fechaGaveta(); setTimeout(() => { atendimento = true; dest === "orc" ? abreOrc() : abreEnc(); }, 180); return; } return irParaAnt(dest); };
+const extrasHomeAnt = extrasHome;
+extrasHome = function(){ extrasHomeAnt(); carregaEnc(); };
+setInterval(() => { if (SESSION && document.visibilityState === "visible") carregaEnc().then(() => { if (atual === "viewEnc" && !ehAdm()) desenhaEnc(); }); }, 60000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && SESSION) carregaEnc(); });
+
 /* ---------- ao entrar ---------- */
 const loginAnt = doLogin;
 doLogin = async function(e){ atendimento = false; VENDAS = null; REDE = null; return loginAnt(e); };
