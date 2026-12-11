@@ -1,4 +1,4 @@
-/* Motor de conciliação PIX (Sistema LinksBig x Itaú x Rede) + comprovantes */
+/* Motor de conciliação do caixa: PIX e cartões (Sistema LinksBig x Itaú x Rede) + comprovantes */
 const ENG = (() => {
 const r2 = v => Math.round(v * 100) / 100;
 const fixRef = (X, ws) => { // Itaú vem com dimensão errada
@@ -25,8 +25,10 @@ function detect(rows) {
   return null;
 }
 
+const tipoCartao = t => { const x = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  if (/PIX/.test(x)) return null; if (/CRED/.test(x)) return 'credito'; if (/DEB/.test(x)) return 'debito'; if (/CART|MAESTRO|ELO|VISA|MASTER/.test(x)) return 'cartao'; return null; };
 function parseSistema(raw, LEIT) {
-  const rows = [], sub = {}, outros = []; let cur = null, data = null;
+  const rows = [], sub = {}, outros = [], cart = []; let cur = null, data = null;
   raw.forEach((r, i) => {
     if (typeof r[0] === 'string' && r[0].startsWith('Nome da Filial')) { cur = r[0].split('POPULAR ')[1].trim(); return; }
     if (cur === null) return;
@@ -34,6 +36,9 @@ function parseSistema(raw, LEIT) {
       if (String(r[7]).trim().toUpperCase() === 'PIX') {
         data = data || serialDate(r[4]);
         rows.push({ loja: cur, min: fracMin(r[4]), data: serialDate(r[4]), lanc: parseInt(r[5]), tipo: isNA(r[2]) ? 'BALCÃO' : 'TELE ENTREGA', valor: r2(+r[8]), linha: i + 1 });
+      } else if (tipoCartao(r[7])) {
+        data = data || serialDate(r[4]);
+        cart.push({ loja: cur, min: fracMin(r[4]), data: serialDate(r[4]), lanc: parseInt(r[5]), tipo: isNA(r[2]) ? 'BALCÃO' : 'TELE ENTREGA', forma: String(r[7]).trim(), mod: tipoCartao(r[7]), valor: r2(+r[8]), linha: i + 1 });
       } else outros.push([cur, i + 1, r[7], r[8]]);
     } else if (isNA(r[4]) && !isNA(r[8]) && !(cur in sub)) sub[cur] = r2(+r[8]);
   });
@@ -41,8 +46,10 @@ function parseSistema(raw, LEIT) {
     const q = rows.filter(x => x.loja === l), t = r2(q.reduce((a, b) => a + b.valor, 0));
     LEIT.push(['Sistema', l, 'Vendas PIX lidas', q.length, t, sub[l], Math.abs(t - sub[l]) < 0.005 ? 'OK' : 'DIFERENÇA NA LEITURA']);
   }
-  for (const o of outros) LEIT.push(['Sistema', o[0], `Linha ${o[1]} não é PIX (${o[2]})`, 1, o[3], null, 'IGNORADA']);
-  return { s: rows, sub, data };
+  const gc = {}; cart.forEach(x => { const k = x.loja + '|' + x.mod; (gc[k] = gc[k] || []).push(x); });
+  for (const k of Object.keys(gc).sort()) { const [l, m] = k.split('|'); LEIT.push(['Sistema', l, 'Vendas no cartão (' + m + ') lidas', gc[k].length, r2(gc[k].reduce((a, x) => a + x.valor, 0)), null, 'OK']); }
+  for (const o of outros) LEIT.push(['Sistema', o[0], `Linha ${o[1]} não é PIX nem cartão (${o[2]})`, 1, o[3], null, 'IGNORADA']);
+  return { s: rows, sub, data, cart };
 }
 
 function parseItau(raw, LEIT) {
@@ -76,8 +83,10 @@ function parseRede(raw, LEIT) {
       maq: String(r[ix('código da maquininha')]), mod: String(r[ix('modalidade')]).toLowerCase(), idt: String(r[ix('id transação')] ?? ''), linha: k + 1 });
   }
   const g = {}; rd.forEach(r => { const k = r.loja + '|' + r.st; (g[k] = g[k] || []).push(r); });
-  for (const k of Object.keys(g).sort()) { const [l, st] = k.split('|'); LEIT.push(['Rede', l, 'PIX maquininha ' + st, g[k].length, r2(g[k].reduce((a, x) => a + x.v, 0)), null, 'OK']); }
-  return { rd, rp: rd.filter(r => r.st === 'pago' && r.mod === 'pix') };
+  rd.forEach(r => { const m = r.mod.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); r.tipo = /pix/.test(m) ? 'pix' : /cred/.test(m) ? 'credito' : /deb/.test(m) ? 'debito' : 'outro'; });
+  for (const k of Object.keys(g).sort()) { const [l, st] = k.split('|'); const q = g[k];
+    ['pix', 'credito', 'debito', 'outro'].forEach(t => { const z = q.filter(x => x.tipo === t); if (z.length) LEIT.push(['Rede', l, (t === 'pix' ? 'PIX' : t === 'outro' ? 'Outra modalidade' : 'Cartão ' + t) + ' maquininha ' + st, z.length, r2(z.reduce((a, x) => a + x.v, 0)), null, 'OK']); }); }
+  return { rd, rp: rd.filter(r => r.st === 'pago' && r.mod === 'pix'), rc: rd.filter(r => r.st === 'pago' && (r.tipo === 'credito' || r.tipo === 'debito')) };
 }
 
 function interp(x, xp, fp) { if (!xp.length) return 0; if (x <= xp[0]) return fp[0]; if (x >= xp[xp.length - 1]) return fp[fp.length - 1];
@@ -111,6 +120,29 @@ function hungarian(A, n, m) {
 
 function combos2(arr, f) { for (let a = 0; a < arr.length; a++) for (let b = a + 1; b < arr.length; b++) if (f(arr[a], arr[b]) === false) return; }
 
+/* cartões: venda no cartão (LinksBig) x transação de crédito/débito na maquininha Rede, mesma loja */
+function conciliarCartoes(cart, rc) {
+  cart.forEach(x => { x.ref = null; x.status = x.valor < 0 ? 'ESTORNO NO SISTEMA' : null; x.dif = 0; });
+  rc.forEach(x => x.vendas = []);
+  const pos = cart.map((_, i) => i).filter(i => cart[i].valor > 0), INF = 1e6, NAO = 100;
+  if (pos.length && rc.length) {
+    const C = pos.map(i => { const r = cart[i]; return rc.map(t => {
+      if (t.loja !== r.loja) return INF; const d = r2(t.v - r.valor); if (Math.abs(d) > 0.009) return INF;
+      const dt = Math.abs(t.min - r.min); if (dt > 240) return INF;
+      return Math.min(dt, 240) / 6 + (dt > 60 ? 40 : 0) + (r.mod !== 'cartao' && t.tipo !== r.mod ? 25 : 0); }); });
+    const n = pos.length, m = rc.length + n, A = C.map(row => row.concat(new Array(n).fill(NAO)));
+    const p = hungarian(A, n, m);
+    for (let jj = 1; jj <= rc.length; jj++) { if (!p[jj]) continue; const a = p[jj] - 1; if (C[a][jj - 1] >= INF) continue;
+      const r = cart[pos[a]], t = rc[jj - 1], dt = Math.abs(t.min - r.min);
+      r.ref = jj - 1; t.vendas.push(pos[a]);
+      r.status = dt > 60 ? 'CONFERIR: HORÁRIO DISTANTE' : (r.mod !== 'cartao' && t.tipo !== r.mod) ? 'CONFERIR: ' + (t.tipo === 'credito' ? 'PASSOU NO CRÉDITO' : 'PASSOU NO DÉBITO') : 'OK - CARTÃO'; }
+  }
+  cart.forEach((r, i) => { if (r.status) return; let best = null;
+    rc.forEach((t, j) => { if (t.vendas.length || t.loja !== r.loja) return; const dt = Math.abs(t.min - r.min); if (dt <= 20 && (!best || dt < best[0])) best = [dt, j]; });
+    if (best) { const t = rc[best[1]]; r.ref = best[1]; t.vendas.push(i); r.dif = r2(t.v - r.valor); r.status = r.dif < 0 ? 'CARTÃO COM VALOR MENOR' : 'CARTÃO COM VALOR MAIOR'; } });
+  cart.forEach(r => { if (!r.status) r.status = 'SEM CARTÃO NA MAQUININHA'; });
+  return rc.filter(t => !t.vendas.length);
+}
 function conciliar({ sis, itau, rede }) {
   const LEIT = [];
   const S = parseSistema(sis, LEIT), I = parseItau(itau, LEIT), R = parseRede(rede, LEIT);
@@ -161,7 +193,10 @@ function conciliar({ sis, itau, rede }) {
   LEIT.push(['Fechamento', '-', 'PIX Itaú de clientes: ligados a vendas + sem venda', usedI.size + fB.length, sumv(bp.map(x => x.valor)), sumv(bp.map(x => x.valor)), usedI.size + fB.length === bp.length ? 'OK' : 'ERRO']);
   LEIT.push(['Fechamento', '-', 'PIX Rede pagos: ligados a vendas + sem venda', usedR.size + fR.length, sumv(rp.map(x => x.v)), sumv(rp.map(x => x.v)), usedR.size + fR.length === rp.length ? 'OK' : 'ERRO']);
   LEIT.push(['Fechamento', '-', 'Vendas PIX do sistema com situação definida', s.filter(x => x.status).length, sumv(s.map(x => x.valor)), sumv(Object.values(S.sub)), s.every(x => x.status) ? 'OK' : 'ERRO']);
-  return { s, bp, rp, rd: R.rd, b: I.b, fB, fR, LEIT, data: S.data };
+  const cart = S.cart, rc = R.rc, fRc = conciliarCartoes(cart, rc);
+  LEIT.push(['Fechamento', '-', 'Cartões Rede pagos (ligados a vendas + sem venda)', rc.length, sumv(rc.map(x => x.v)), sumv(rc.map(x => x.v)), 'OK']);
+  LEIT.push(['Fechamento', '-', 'Vendas no cartão do sistema com situação definida', cart.filter(x => x.status).length, sumv(cart.map(x => x.valor)), null, cart.every(x => x.status) ? 'OK' : 'ERRO']);
+  return { s, bp, rp, rd: R.rd, b: I.b, fB, fR, LEIT, data: S.data, cart, rc, fRc };
 }
 
 /* ===== COMPROVANTES x BANCO x VENDAS ===== */
@@ -362,6 +397,25 @@ button.cp-fin,span.cp-fin[data-trocar]{cursor:pointer}
 .cp-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
 .cp-sum div{border-radius:12px;padding:8px 10px;background:#F7F5F2}
 .cp-sum b{display:block;font-size:16px}.cp-sum span{font-size:11.5px;color:var(--muted)}
+.cp-sum2 small{display:block;font-size:11.5px;color:var(--muted);margin-top:2px}
+body.escuro .cp-fil button,body.escuro .cp-conc button{background:#1F1F23;border-color:#34343A;color:var(--ink)}
+body.escuro .cp-fil button.on{background:#3A1214;border-color:#FF6B70;color:#FF8A8E}
+body.escuro tr.cp-feito td{background:#0E1D14}
+body.escuro .cp-ck{background:#1F1F23;border-color:#4A4A52}
+body.escuro .cp-ck.on{background:#118A3E;border-color:#118A3E;color:#fff}
+body.escuro .cp-btnrev{background:#1F1F23;border-color:#3A3A40;color:#FF6B70} body.escuro .cp-btnrev.on{border-color:#1E4A2C;color:#4ADE80}
+body.escuro .cp-ckc,body.escuro .cp-rev,body.escuro .cp-ok,body.escuro .cp-msg.ok{background:#0F2A18;color:#4ADE80}
+body.escuro .cp-bad{background:#3A1214;color:#FF8A8E} body.escuro .cp-warn{background:#3A3000;color:#FFE27A} body.escuro .cp-mut{background:#2A2A30;color:#B5B5BD}
+body.escuro .cp-conc{background:#1A1A1E;color:#B5B5BD} body.escuro .cp-conc b{color:var(--ink)} body.escuro .cp-conc.ok{background:#0E1D14;border-color:#1E4A2C}
+body.escuro .cp-banner,body.escuro .cp-revinfo,body.escuro .cp-chk{background:#0E1D14;border-color:#1E4A2C;color:#B8E6C6} body.escuro .cp-chk small{color:#8FBF9E}
+body.escuro .cp-sum div{background:#1F1F23}
+body.escuro .cp-finbtn{background:#1F1F23;border-color:#34343A;color:var(--ink)} body.escuro .cp-finbtn.on{background:#3A1214;border-color:#FF6B70}
+body.escuro .cp-fin{background:#2A2A30;color:#D4D4DA} body.escuro .cp-fin-baixa{background:#16213D;color:#9DB5FF} body.escuro .cp-fin-recarga{background:#2A1640;color:#D3A6FF}
+body.escuro .cp-card{background:var(--card);box-shadow:none} body.escuro .cp-tile,body.escuro .cp-slot{background:#1F1F23;border-color:#34343A;color:var(--ink)}
+body.escuro .cp-slot.ok{background:#0E1D14;border-color:#1E4A2C} body.escuro .cp-drop{border-color:#3A3A40}
+body.escuro .cp-tw th{border-color:#34343A} body.escuro .cp-tw td{border-color:#26262B}
+body.escuro .cp-item{border-color:#26262B} body.escuro .cp-th{background:#2A2A30} body.escuro .cp-prev img{background:#1F1F23;border-color:#34343A}
+body.escuro .cp-f input,body.escuro .cp-f select,body.escuro .cp-f textarea,body.escuro .cp-sel{background:#1F1F23;border-color:#34343A;color:var(--ink)}
 .cp-f textarea{width:100%;padding:10px;border-radius:10px;border:1.5px solid #E3DFD8;font-size:15px;font-family:inherit;min-height:64px;resize:vertical}
 </style>`);
 
@@ -384,8 +438,8 @@ app.insertAdjacentHTML("beforeend", `
     <div id="cpaLista"><p>Carregando…</p></div>
   </div>
   <div class="cp-card">
-    <h3>Cruzar com banco e LinksBig</h3>
-    <p>Anexe os 3 relatórios do mesmo dia: LinksBig (Vendas por Tipo de Pagamento), extrato Itaú e relatório Rede. Pode escolher os 3 de uma vez.</p>
+    <h3>Conciliação do caixa</h3>
+    <p>PIX, crédito e débito. Anexe os 3 relatórios do mesmo dia: LinksBig (Vendas por Tipo de Pagamento), extrato Itaú e relatório Rede. Pode escolher os 3 de uma vez.</p>
     <label class="cp-drop"><b>📄 Anexar relatórios</b><span>.xls / .xlsx</span><input type="file" id="cpaFiles" multiple accept=".xls,.xlsx" hidden></label>
     <div class="cp-slots" id="cpaSlots"></div>
     <button class="bigbtn btn-red" id="cpaCruzar" disabled>Cruzar agora</button>
@@ -610,7 +664,7 @@ let LISTA = [], ARQ = {}, RES = null, FILTRO = null, SOPEND = false, RES_INFO = 
 /* resultado da conciliação fica salvo no banco, por dia */
 function resParaSalvar(R){
   const idx = new Map(R.cps.map((c, i) => [c, i]));
-  return JSON.parse(JSON.stringify({ data: R.data, s: R.s, bp: R.bp, rp: R.rp, cps: R.cps, LEIT: R.LEIT },
+  return JSON.parse(JSON.stringify({ data: R.data, s: R.s, bp: R.bp, rp: R.rp, cps: R.cps, LEIT: R.LEIT, cart: R.cart || [], rc: R.rc || [] },
     (k, v) => k === "comprovantes" && Array.isArray(v) ? v.map(c => idx.has(c) ? { __c: idx.get(c) } : c) : v));
 }
 function resDoBanco(o){
@@ -721,11 +775,30 @@ function desenharRes(){
     <div class="cp-tw"><table><thead><tr><th>Loja</th><th>Hora</th><th>Venda</th><th class="cp-n">Valor</th><th>Situação no banco</th><th>Comprovante</th></tr></thead><tbody>${prob.sort((a, b) => a.loja.localeCompare(b.loja) || a.min - b.min).map(q => `<tr>
       <td>${esc(q.loja)}</td><td>${ENG.hms(q.min)}</td><td>${q.lanc}</td><td class="cp-n">${money(q.valor)}</td><td><span class="cp-chip ${ST_COR(q.status.replace("PAGO A MENOS", "MENOR"))}">${esc(q.status)}</span></td>
       <td>${q.comprovantes.length ? q.comprovantes.map(c => esc(c.vendedorNome + " (" + money(c.valor) + ")")).join("; ") : "nenhum"}</td></tr>`).join("")}</tbody></table></div>
+    ${secaoCartoes()}
     <div class="row"><button class="bigbtn btn-ghost" id="cpaExcel" style="font-size:15px;padding:12px">Baixar Excel</button></div>`;
   $("cpaRes").querySelectorAll("[data-f]").forEach(b => b.onclick = () => { FILTRO = FILTRO === b.dataset.f ? null : b.dataset.f; desenharRes(); });
   $("cpaRes").querySelectorAll("[data-rev]").forEach(b => b.onclick = () => revisar(+b.dataset.rev));
   $("cpaRes").querySelectorAll("[data-ck]").forEach(b => b.onclick = () => conferir(+b.dataset.ck));
   $("cpaExcel").onclick = excel;
+}
+function secaoCartoes(){
+  const cart = RES.cart || [], rc = RES.rc || [];
+  if (!cart.length && !rc.length) return `<h3 style="margin:18px 0 4px">💳 Cartões (crédito e débito)</h3><p>Nenhuma venda no cartão nos relatórios deste dia.</p>`;
+  const soma = a => a.reduce((t, x) => t + (x.valor ?? x.v), 0);
+  const sisC = cart.filter(x => x.mod === 'credito'), sisD = cart.filter(x => x.mod === 'debito'), sisX = cart.filter(x => x.mod === 'cartao');
+  const redC = rc.filter(x => x.tipo === 'credito'), redD = rc.filter(x => x.tipo === 'debito');
+  const prob = cart.filter(x => !x.status.startsWith("OK")), solto = rc.filter(t => !(t.vendas || []).length);
+  const linha = (t, a, b) => { const d = Math.round((soma(b) - soma(a)) * 100) / 100;
+    return `<div><span>${t}</span><b>${money(soma(a))}</b><small>Maquininha: ${money(soma(b))}${Math.abs(d) > 0.009 ? ` · <em style="color:var(--red);font-style:normal">dif. ${money(d)}</em>` : " · ✓"}</small></div>`; };
+  return `<h3 style="margin:18px 0 4px">💳 Cartões (crédito e débito)</h3>
+    <p>${cart.length} vendas no cartão no sistema · ${rc.length} transações de cartão na maquininha Rede.</p>
+    <div class="cp-sum cp-sum2">${linha("Crédito (" + sisC.length + ")", sisC, redC)}${linha("Débito (" + sisD.length + ")", sisD, redD)}${sisX.length ? `<div><span>Cartão sem tipo (${sisX.length})</span><b>${money(soma(sisX))}</b></div>` : ""}</div>
+    <h3 style="margin:14px 0 4px;font-size:15px">Vendas no cartão que precisam de atenção: ${prob.length}</h3>
+    ${prob.length ? `<div class="cp-tw"><table><thead><tr><th>Loja</th><th>Hora</th><th>Venda</th><th>Forma no sistema</th><th class="cp-n">Valor</th><th>Situação</th><th>Na maquininha</th></tr></thead><tbody>${prob.sort((a, b) => a.loja.localeCompare(b.loja) || a.min - b.min).map(q => { const t = q.ref != null ? rc[q.ref] : null;
+      return `<tr><td>${esc(q.loja)}</td><td>${ENG.hms(q.min)}</td><td>${q.lanc}</td><td>${esc(q.forma)}</td><td class="cp-n">${money(q.valor)}</td><td><span class="cp-chip ${/^CONFERIR/.test(q.status) ? "cp-warn" : "cp-bad"}">${esc(q.status)}</span></td><td>${t ? esc((t.tipo === "credito" ? "Crédito" : "Débito") + " · " + ENG.hm(t.min) + " · " + money(t.v) + " · maq. " + t.maq) : "—"}</td></tr>`; }).join("")}</tbody></table></div>` : `<p>Tudo certo com os cartões. 👏</p>`}
+    ${solto.length ? `<h3 style="margin:14px 0 4px;font-size:15px">Cartão na maquininha sem venda no sistema: ${solto.length} · ${money(soma(solto))}</h3>
+      <div class="cp-tw"><table><thead><tr><th>Loja</th><th>Hora</th><th>Tipo</th><th>Maquininha</th><th class="cp-n">Valor</th></tr></thead><tbody>${solto.sort((a, b) => a.loja.localeCompare(b.loja) || a.min - b.min).map(t => `<tr><td>${esc(t.loja)}</td><td>${ENG.hm(t.min)}</td><td>${t.tipo === "credito" ? "Crédito" : "Débito"}</td><td>${esc(t.maq)}</td><td class="cp-n">${money(t.v)}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
 }
 function revisar(id){
   const c = ROWS[id]; if (!c) return;
@@ -778,6 +851,8 @@ function excel(){
   add("Comprovantes", [["Situação", "Tipo", "Cliente (baixa)", "Colaborador", "Loja", "Data", "Hora", "Valor", "Pagador", "ID transação", "PIX encontrado", "Hora do PIX", "Pagador no banco", "Linha extrato", "Venda(s)", "Observação"],
     ...RES.cps.map(c => [c.status, FIN_CURTO[c.finalidade || "venda"], c.cliente || "", c.vendedorNome, c.lojaApp || c.loja, dBR(c.data), c.hora, c.valor, c.pagador, c.e2e, c.pixInfo ? c.pixInfo.fonte : "", c.pixInfo ? c.pixInfo.hora : "", c.pixInfo ? c.pixInfo.nome : "", c.pixInfo ? c.pixInfo.linha : "", c.vendas.map(i => s[i].lanc).join(" + "), c.obs.join(". ")])]);
   add("Vendas PIX", [["Loja", "Hora", "Nº venda", "Tipo", "Valor", "Situação no banco", "Diferença", "Comprovante"], ...s.map(q => [q.loja, ENG.hms(q.min), q.lanc, q.tipo, q.valor, q.status, q.dif, q.comprovantes.map(c => c.vendedorNome + " " + money(c.valor) + " " + c.status).join("; ")])]);
+  add("Cartões", [["Loja", "Hora", "Nº venda", "Forma", "Valor", "Situação", "Maquininha", "Tipo na maquininha", "Hora na maquininha", "Valor na maquininha"], ...(RES.cart || []).map(q => { const t = q.ref != null ? RES.rc[q.ref] : null; return [q.loja, ENG.hms(q.min), q.lanc, q.forma, q.valor, q.status, t ? t.maq : "", t ? t.tipo : "", t ? ENG.hm(t.min) : "", t ? t.v : ""]; }),
+    ...(RES.rc || []).filter(t => !(t.vendas || []).length).map(t => [t.loja, ENG.hm(t.min), "", "", "", "CARTÃO SEM VENDA NO SISTEMA", t.maq, t.tipo, ENG.hm(t.min), t.v])]);
   add("PIX sem venda e comprov.", [["Banco", "Hora", "Pagador", "Valor"], ...(RES.soltos || []).map(x => [x.fonte, x.hora, x.nome, x.valor])]);
   add("Conferência de leitura", [["Arquivo", "Loja", "O que foi lido", "Qtd", "Valor lido", "Esperado", "Situação"], ...RES.LEIT]);
   const out = XLSX.write(wb, { type: "array", bookType: "xlsx" });
