@@ -2452,6 +2452,89 @@ extrasHome = function(){ extrasHomeAnt(); carregaEnc(); };
 setInterval(() => { if (SESSION && document.visibilityState === "visible") carregaEnc().then(() => { if (atual === "viewEnc" && !ehAdm()) desenhaEnc(); }); }, 60000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && SESSION) carregaEnc(); });
 
+/* ===== NOVIDADES DO APP (tutorial das funções novas) =====
+   Para anunciar uma novidade: acrescente um bloco no INÍCIO de NOVIDADES com um id novo (data).
+   Cada colaborador vê o tutorial uma vez, ao abrir o app; depois fica em Menu → Novidades do app. */
+const NOVIDADES = [
+  { id: "2026-12-11", itens: [
+    { e: "💾", t: "Orçamentos salvos", x: "Na cesta, toque em <b>Guardar orçamento do cliente</b>. Coloque o nome e o WhatsApp: o orçamento fica salvo e você manda para o cliente com um toque.", ir: "orc", btn: "Ver orçamentos" },
+    { e: "📦", t: "Encomendas entre filiais", x: "Precisa de um produto de outra loja? Em <b>Encomendas</b>, peça pelo código ou nome. A outra loja recebe o aviso de <b>Pendências</b> e responde <b>Transferido</b> ou <b>Recusado</b>.", ir: "enc", btn: "Abrir encomendas" },
+    { e: "💳", t: "Conciliação do caixa", x: "A conciliação agora confere também as vendas no <b>cartão de crédito e débito</b>, com os mesmos 3 arquivos de sempre.", ir: "conc", btn: "Abrir conciliação", adm: true },
+    { e: "🌙", t: "Tema escuro e nova abertura", x: "O app ganhou uma abertura em vídeo e o tema escuro ficou mais confortável de ler. Troque o tema pelo botão da lua, no topo." }
+  ] }
+];
+ICO.novid = '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>';
+document.head.insertAdjacentHTML("beforeend", `<style>
+  .nv-ov{position:fixed;inset:0;z-index:70;background:rgba(8,8,12,.62);display:grid;place-items:center;padding:18px;animation:nvFade .2s ease}
+  .nv-card{width:100%;max-width:380px;background:var(--card);color:var(--ink);border-radius:26px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:nvSobe .28s cubic-bezier(.2,.9,.3,1.15)}
+  .nv-topo{position:relative;height:150px;background:radial-gradient(120% 140% at 20% 0%,#FF5A47 0%,#D7141A 55%,#9E0D12 100%);display:grid;place-items:center;overflow:hidden}
+  .nv-topo::before,.nv-topo::after{content:"";position:absolute;border-radius:50%;background:rgba(255,255,255,.08)}
+  .nv-topo::before{width:220px;height:220px;right:-70px;top:-90px}.nv-topo::after{width:140px;height:140px;left:-50px;bottom:-70px}
+  .nv-emo{font-size:62px;line-height:1;filter:drop-shadow(0 8px 14px rgba(0,0,0,.25));animation:nvPula .5s cubic-bezier(.2,.9,.3,1.4)}
+  .nv-tag{position:absolute;left:16px;top:14px;background:#FFE600;color:#1A1A1A;font-weight:900;font-size:11px;letter-spacing:.6px;padding:5px 10px;border-radius:999px}
+  .nv-cont{position:absolute;right:16px;top:14px;color:rgba(255,255,255,.85);font-weight:700;font-size:12px}
+  .nv-corpo{padding:20px 22px 8px;min-height:150px}
+  .nv-corpo h3{margin:0 0 8px;font-size:21px;line-height:1.2}
+  .nv-corpo p{margin:0;color:var(--muted);font-size:14.5px;line-height:1.5}
+  .nv-corpo p b{color:var(--ink)}
+  .nv-ver{margin-top:14px;border:1.5px solid var(--red);color:var(--red);background:transparent;border-radius:12px;padding:9px 14px;font-family:inherit;font-weight:700;font-size:13.5px;cursor:pointer}
+  .nv-pts{display:flex;justify-content:center;gap:6px;padding:10px 0 4px}
+  .nv-pts i{width:7px;height:7px;border-radius:99px;background:var(--muted);opacity:.35;transition:all .25s}
+  .nv-pts i.on{width:22px;background:var(--red);opacity:1}
+  .nv-pe{display:flex;gap:10px;padding:12px 22px 20px}
+  .nv-pe button{flex:1;border-radius:14px;padding:13px;font-family:inherit;font-weight:800;font-size:15px;cursor:pointer;border:0}
+  .nv-pular{background:transparent;color:var(--muted);flex:.6!important}
+  .nv-prox{background:var(--red);color:#fff}
+  body.escuro .nv-ov{background:rgba(0,0,0,.72)}
+  body.escuro .nv-card{box-shadow:0 0 0 1px rgba(255,255,255,.08),0 24px 60px rgba(0,0,0,.6)}
+  @keyframes nvFade{from{opacity:0}}
+  @keyframes nvSobe{from{opacity:0;transform:translateY(24px) scale(.97)}}
+  @keyframes nvPula{from{transform:scale(.4) rotate(-12deg);opacity:0}}
+</style>`);
+const nvChave = () => "fmp_novid_" + ((SESSION && SESSION.usuario) || "");
+const nvItens = () => { const adm = ehAdm(); return NOVIDADES[0].itens.filter(i => !i.adm || adm); };
+const nvVisto = () => { try{ return localStorage.getItem(nvChave()) === NOVIDADES[0].id; }catch(e){ return true; } };
+function abreNovidades(){
+  if (!SESSION || document.querySelector(".nv-ov")) return;
+  const I = nvItens(); let k = 0;
+  const ov = document.createElement("div"); ov.className = "nv-ov"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Novidades do app");
+  const marca = () => { try{ localStorage.setItem(nvChave(), NOVIDADES[0].id); }catch(e){} document.querySelectorAll('[data-ir="novid"] .ex-badge,[data-sbir="novid"] .ex-badge').forEach(s => s.remove()); };
+  const fecha = () => { marca(); ov.remove(); };
+  const pinta = () => {
+    const it = I[k], ult = k === I.length - 1;
+    ov.innerHTML = `<div class="nv-card"><div class="nv-topo"><span class="nv-tag">NOVIDADE</span><span class="nv-cont">${k + 1} de ${I.length}</span><span class="nv-emo">${it.e}</span></div>
+      <div class="nv-corpo"><h3>${it.t}</h3><p>${it.x}</p>${it.ir ? `<button class="nv-ver" data-nvir="${it.ir}">${it.btn || "Ver agora"} →</button>` : ""}</div>
+      <div class="nv-pts">${I.map((_, j) => `<i class="${j === k ? "on" : ""}"></i>`).join("")}</div>
+      <div class="nv-pe">${ult ? "" : `<button class="nv-pular">Pular</button>`}<button class="nv-prox">${ult ? "Entendi!" : "Próximo"}</button></div></div>`;
+    const p = ov.querySelector(".nv-pular"); if (p) p.onclick = fecha;
+    ov.querySelector(".nv-prox").onclick = () => { if (ult) fecha(); else { k++; pinta(); } };
+    const v = ov.querySelector("[data-nvir]"); if (v) v.onclick = () => { const d = v.dataset.nvir; fecha(); if (d === "conc"){ if (typeof sbIr === "function" && document.body.classList.contains("desk")) sbIr("conc"); else { irPara("comp"); setTimeout(() => { const x = document.getElementById("cpAbrirAdmin"); if (x) x.click(); }, 420); } } else irPara(d); };
+  };
+  let x0 = null;
+  ov.addEventListener("touchstart", e => { x0 = e.touches[0].clientX; }, {passive:true});
+  ov.addEventListener("touchend", e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (dx < -50 && k < I.length - 1){ k++; pinta(); } else if (dx > 50 && k > 0){ k--; pinta(); } }, {passive:true});
+  pinta(); document.body.appendChild(ov);
+}
+/* menu: Novidades do app (com selo até ver) */
+const itensMenuNv = itensMenu;
+itensMenu = function(){ const I = itensMenuNv(), i = I.findIndex(x => x[0] === "tema"); I.splice(i < 0 ? I.length : i, 0, ["novid", "novid", "Novidades do app"]); return I; };
+const gruposDeskNv = gruposDesk;
+gruposDesk = function(){ const G = gruposDeskNv(), c = G.find(g => g.k === "conta"); if (c) c.it.unshift(["novid", "novid", "Novidades do app"]); return G; };
+const desenhaGavetaNv = desenhaGaveta;
+desenhaGaveta = function(){ desenhaGavetaNv(); if (SESSION && !nvVisto()) document.querySelectorAll('[data-ir="novid"],[data-sbir="novid"]').forEach(b => { if (!b.querySelector(".ex-badge")){ const s = document.createElement("span"); s.className = "ex-badge"; s.textContent = "novo"; b.appendChild(s); } }); };
+const irParaNv = irPara;
+irPara = function(dest){ if (dest === "novid"){ fechaGaveta(); setTimeout(abreNovidades, 180); return; } return irParaNv(dest); };
+/* abre sozinho uma vez, na tela inicial */
+const extrasHomeNv = extrasHome;
+extrasHome = function(){ extrasHomeNv(); if (SESSION && !nvVisto()) setTimeout(() => { if (atual === "viewHome" && !nvVisto() && !document.getElementById("intro")) abreNovidades(); else if (!nvVisto()) setTimeout(() => { if (atual === "viewHome" && !nvVisto()) abreNovidades(); }, 4000); }, 1200); };
+
+/* tema escuro: aviso rápido (toast) e botão OK da consulta manual estavam branco no branco */
+document.head.insertAdjacentHTML("beforeend", `<style>
+  body.escuro .toast{background:#2A2A31;color:#F2F2F5;border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 28px rgba(0,0,0,.55)}
+  body.escuro .manual button{color:#0B0B0D}
+</style>`);
+
 /* ---------- ao entrar ---------- */
 const loginAnt = doLogin;
 doLogin = async function(e){ atendimento = false; VENDAS = null; REDE = null; return loginAnt(e); };
