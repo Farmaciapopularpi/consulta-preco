@@ -2767,7 +2767,6 @@ document.head.insertAdjacentHTML("beforeend", `<style>
   body.vidro :is(.rbtn,.ex-seg,.ex-modo,.chips,.mchips button,.lg-dock){
     background:linear-gradient(160deg,rgba(255,255,255,.55),rgba(255,255,255,.22))!important;
     -webkit-backdrop-filter:blur(14px) saturate(190%);backdrop-filter:blur(14px) saturate(190%);
-    backdrop-filter:url(#lgRefr) blur(10px) saturate(190%);
     border:1px solid rgba(255,255,255,.8)!important;
     box-shadow:inset 0 1px 1px rgba(255,255,255,1),inset 0 -2px 6px rgba(255,255,255,.35),0 8px 24px rgba(120,30,20,.14)!important}
   body.vidro.escuro :is(.rbtn,.ex-seg,.ex-modo,.chips,.mchips button,.lg-dock){
@@ -2795,7 +2794,12 @@ document.head.insertAdjacentHTML("beforeend", `<style>
   body.vidro .toast{background:linear-gradient(170deg,rgba(40,40,46,.82),rgba(24,24,28,.78))!important;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.18);color:#fff!important}
 
   /* dock flutuante (celular) */
-  .lg-dock{position:fixed;left:50%;bottom:calc(14px + var(--safe-bot,0px));transform:translateX(-50%);z-index:15;display:flex;gap:2px;padding:6px;border-radius:30px;transition:transform .35s cubic-bezier(.2,.9,.3,1.2),padding .3s,opacity .2s}
+  .lg-dock{position:fixed;left:50%;bottom:calc(12px + var(--safe-bot,0px));width:min(440px,calc(100% - 24px));box-sizing:border-box;transform:translateX(-50%);z-index:15;display:flex;gap:2px;padding:6px;border-radius:30px;transition:opacity .2s,transform .25s;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  .lg-dock button{flex:1 1 0;min-width:0!important}
+  .lg-dock.oculto{opacity:0;pointer-events:none;transform:translateX(-50%) translateY(16px)}
+  .lg-dock .lente.segura{transition:transform .2s;transform:scale(1.1,1.06)}
+  .lg-dock.arrasta .lente{transition:none!important}
+  .lg-dock.arrasta button.quase{color:var(--red)} body.escuro .lg-dock.arrasta button.quase{color:#FF6B70}
   .lg-dock button{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:62px;padding:7px 8px 6px;border:0;background:transparent;color:var(--ink);font-family:inherit;font-size:10.5px;font-weight:700;border-radius:24px;cursor:pointer;transition:color .2s,min-width .3s,padding .3s}
   .lg-dock button svg{width:22px;height:22px}
   .lg-dock button.on{color:var(--red)}
@@ -2804,11 +2808,10 @@ document.head.insertAdjacentHTML("beforeend", `<style>
   body.escuro .lg-dock .lente{background:linear-gradient(160deg,rgba(70,70,78,.95),rgba(44,44,50,.92));box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 4px 12px rgba(0,0,0,.4)}
   .lg-dock .lente.aperta{transform:scale(1.12,.9)}
   .lg-dock .bd{position:absolute;top:2px;right:12px;min-width:16px;height:16px;border-radius:8px;background:var(--red);color:#fff;font-size:10px;font-weight:800;display:grid;place-items:center;padding:0 4px}
-  .lg-dock.mini{transform:translateX(-50%) scale(.86);padding:4px}
-  .lg-dock.mini button span{display:none}
-  .lg-dock.mini button{min-width:52px;padding:8px}
   body.desk .lg-dock,body.no-dock .lg-dock{display:none}
   body.vidro:not(.desk) .app{padding-bottom:calc(96px + var(--safe-bot,0px))}
+  body.vidro:not(.desk):not(.no-dock) :is(#viewScan,#viewCesta,#viewComp,#viewCompAdmin,#viewAdmin){padding-bottom:calc(96px + var(--safe-bot,0px))!important}
+  body.vidro:not(.desk):not(.no-dock) .cestabar{bottom:calc(92px + var(--safe-bot,0px))}
 </style>`);
 (function(){
   const D = [["home","casa","Início"],["scan","scan","Consultar"],["cesta","cesta","Cesta"],["enc","caixa","Encomendas"],["menu","menu","Menu"]];
@@ -2828,12 +2831,33 @@ document.head.insertAdjacentHTML("beforeend", `<style>
     const pe = (typeof ENC !== "undefined" && ENC && ENC.pendentes) ? ENC.pendentes.length : 0, eb = dock.querySelector('[data-dk="enc"]');
     let t = eb.querySelector(".bd"); if (pe){ if (!t){ t = document.createElement("i"); t.className = "bd"; eb.appendChild(t); } t.textContent = pe; } else if (t) t.remove();
   };
-  dock.addEventListener("click", e => { const b = e.target.closest("[data-dk]"); if (!b) return;
-    lente.classList.add("aperta"); setTimeout(() => lente.classList.remove("aperta"), 220);
-    const k = b.dataset.dk; if (k === "menu"){ abreGaveta(); return; }
-    if (k === "scan") atendimento = true;
-    irPara(k); setTimeout(marca, 260); setTimeout(marca, 700); });
-  let y0 = 0; window.addEventListener("scroll", () => { const y = window.scrollY; dock.classList.toggle("mini", y > y0 + 4 && y > 120); if (y < y0 - 4) dock.classList.remove("mini"); y0 = y; setTimeout(marca, 360); }, { passive: true });
+  const vai = k => { lente.classList.add("aperta"); setTimeout(() => lente.classList.remove("aperta"), 220);
+    if (k === "menu"){ abreGaveta(); return; } if (k === "scan") atendimento = true;
+    irPara(k); setTimeout(marca, 260); setTimeout(marca, 700); };
+  let ignora = false, arr = null;
+  dock.addEventListener("click", e => { const b = e.target.closest("[data-dk]"); if (!b) return; if (ignora){ ignora = false; return; } vai(b.dataset.dk); });
+  /* segurar e deslizar: a bolha acompanha o dedo; ao soltar, abre a aba onde ela parou */
+  const perto = x => { let m = null, d = 1e9; dock.querySelectorAll("[data-dk]").forEach(b => { const r = b.getBoundingClientRect(), dd = Math.abs(r.left + r.width / 2 - x); if (dd < d){ d = dd; m = b; } }); return m; };
+  const leva = x => { const r = dock.getBoundingClientRect(), w = lente.offsetWidth || 70; lente.style.opacity = 1;
+    lente.style.left = Math.max(6, Math.min(r.width - w - 6, x - r.left - w / 2)) + "px";
+    const m = perto(x); dock.querySelectorAll("[data-dk]").forEach(b => b.classList.toggle("quase", b === m)); };
+  dock.addEventListener("pointerdown", e => { if (e.button > 0) return; arr = { x0: e.clientX, id: e.pointerId, mov: false }; lente.classList.add("segura"); });
+  dock.addEventListener("pointermove", e => { if (!arr) return;
+    if (!arr.mov && Math.abs(e.clientX - arr.x0) > 8){ arr.mov = true; dock.classList.add("arrasta"); try{ dock.setPointerCapture(arr.id); }catch(x){} try{ navigator.vibrate && navigator.vibrate(8); }catch(x){} }
+    if (arr.mov) leva(e.clientX); });
+  const solta = (e, cancela) => { if (!arr) return; const mov = arr.mov; arr = null; lente.classList.remove("segura"); dock.classList.remove("arrasta");
+    dock.querySelectorAll(".quase").forEach(b => b.classList.remove("quase"));
+    if (mov){ ignora = true; setTimeout(() => ignora = false, 400); if (!cancela){ const m = perto(e.clientX); if (m){ const b0 = m; lente.style.left = b0.offsetLeft + "px"; lente.style.width = b0.offsetWidth + "px"; vai(b0.dataset.dk); return; } } }
+    marca(); };
+  dock.addEventListener("pointerup", e => solta(e, false));
+  dock.addEventListener("pointercancel", e => solta(e, true));
+  /* some quando o menu lateral abre ou quando o teclado aparece */
+  const gv = document.getElementById("gaveta"); let tec = false;
+  const esconde = () => dock.classList.toggle("oculto", (gv && gv.classList.contains("aberta")) || tec);
+  if (gv) new MutationObserver(esconde).observe(gv, { attributes: true, attributeFilter: ["class"] });
+  if (window.visualViewport) visualViewport.addEventListener("resize", () => { tec = window.innerHeight - visualViewport.height > 140; esconde(); });
+  document.addEventListener("focusin", e => { if (e.target.matches && e.target.matches("input:not([type=checkbox]):not([type=radio]),textarea,select")){ tec = true; esconde(); } });
+  document.addEventListener("focusout", () => setTimeout(() => { const a = document.activeElement; tec = !!(a && a.matches && a.matches("input:not([type=checkbox]):not([type=radio]),textarea,select")); esconde(); }, 120));
   const showLg = window.show; window.show = show = function(v){ const r = showLg.apply(this, arguments); setTimeout(marca, 30); return r; };
   setInterval(marca, 1500); setTimeout(marca, 300);
 })();
