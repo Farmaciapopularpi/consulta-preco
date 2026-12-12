@@ -2794,9 +2794,9 @@ document.head.insertAdjacentHTML("beforeend", `<style>
   body.vidro .toast{background:linear-gradient(170deg,rgba(40,40,46,.82),rgba(24,24,28,.78))!important;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.18);color:#fff!important}
 
   /* dock flutuante (celular) */
-  .lg-dock{position:fixed;left:50%;bottom:calc(12px + var(--safe-bot,0px));width:min(440px,calc(100% - 24px));box-sizing:border-box;transform:translateX(-50%);z-index:15;display:flex;gap:2px;padding:6px;border-radius:30px;transition:opacity .2s,transform .25s;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  .lg-dock{position:fixed;left:12px;right:12px;margin:0 auto;max-width:440px;bottom:calc(12px + var(--safe-bot,0px));box-sizing:border-box;transform:translate3d(0,0,0);will-change:transform;backface-visibility:hidden;contain:layout paint;z-index:15;display:flex;gap:2px;padding:6px;border-radius:30px;transition:opacity .2s,visibility .2s;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
   .lg-dock button{flex:1 1 0;min-width:0!important}
-  .lg-dock.oculto{opacity:0;pointer-events:none;transform:translateX(-50%) translateY(16px)}
+  .lg-dock.oculto{opacity:0;visibility:hidden;pointer-events:none}
   .lg-dock .lente.segura{transition:transform .2s;transform:scale(1.1,1.06)}
   .lg-dock.arrasta .lente{transition:none!important}
   .lg-dock.arrasta button.quase{color:var(--red)} body.escuro .lg-dock.arrasta button.quase{color:#FF6B70}
