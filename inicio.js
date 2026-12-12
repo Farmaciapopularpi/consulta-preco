@@ -2452,10 +2452,204 @@ extrasHome = function(){ extrasHomeAnt(); carregaEnc(); };
 setInterval(() => { if (SESSION && document.visibilityState === "visible") carregaEnc().then(() => { if (atual === "viewEnc" && !ehAdm()) desenhaEnc(); }); }, 60000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && SESSION) carregaEnc(); });
 
+ICO.lapis = ICO.lapis || '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>';
+ICO.distr = '<path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>';
+/* ===== LEITOR DE CÓDIGO DE BARRAS (para encomendas e pedidos) ===== */
+document.head.insertAdjacentHTML("beforeend", `<style>
+  .lc-ov{position:fixed;inset:0;z-index:80;background:#000;display:flex;flex-direction:column}
+  .lc-ov video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .lc-mold{position:absolute;left:50%;top:44%;width:min(78vw,420px);height:min(34vw,180px);transform:translate(-50%,-50%);border-radius:22px;box-shadow:0 0 0 200vmax rgba(0,0,0,.55);border:2.5px solid rgba(255,255,255,.9)}
+  .lc-mold::after{content:"";position:absolute;left:8%;right:8%;top:50%;height:2px;background:#FF3B3F;box-shadow:0 0 12px #FF3B3F;animation:lcLaser 1.6s ease-in-out infinite}
+  @keyframes lcLaser{0%,100%{transform:translateY(-34px)}50%{transform:translateY(34px)}}
+  .lc-topo{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 0;color:#fff}
+  .lc-topo b{font-size:16px}
+  .lc-x{width:44px;height:44px;border-radius:50%;border:0;background:rgba(255,255,255,.18);color:#fff;font-size:22px;cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  .lc-dica{position:absolute;left:0;right:0;bottom:calc(40px + env(safe-area-inset-bottom,0px));text-align:center;color:#fff;font-size:14px;z-index:2;padding:0 24px}
+  .ex-campo{display:flex;gap:8px;align-items:stretch;width:100%;min-width:0}
+  .ex-campo input{flex:1 1 auto;min-width:0;width:100%;box-sizing:border-box}
+  .pd-itens>div{display:block!important}
+  .pd-itens>div em{display:block;font-style:normal;font-size:12px;color:var(--muted);margin-top:1px}
+  .pd-itens span{overflow-wrap:anywhere}
+  .ex-cab .pd-dist{flex:0 1 auto;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ex-cam{flex:0 0 50px;border:0;border-radius:14px;background:var(--red);color:#fff;display:grid;place-items:center;cursor:pointer}
+  .ex-cam svg{width:22px;height:22px}
+</style>`);
+function lerCodigo(titulo){
+  return new Promise(async fim => {
+    try{ if (typeof stopScan === "function" && typeof scanning !== "undefined" && scanning) stopScan(); }catch(e){}
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ toast("Este aparelho não liberou a câmera. Digite o código."); fim(null); return; }
+    const ov = document.createElement("div"); ov.className = "lc-ov";
+    ov.innerHTML = `<video playsinline muted></video><div class="lc-mold"></div><div class="lc-topo"><b>${esc(titulo || "Aponte para o código de barras")}</b><button class="lc-x" aria-label="Fechar">×</button></div><div class="lc-dica">Centralize o código na moldura</div>`;
+    document.body.appendChild(ov);
+    const v = ov.querySelector("video"); let st = null, vivo = true, zx = null, t = null;
+    const sai = cod => { if (!vivo) return; vivo = false; clearTimeout(t); try{ zx && zx.reset(); }catch(e){} if (st) st.getTracks().forEach(k => k.stop()); ov.remove(); fim(cod); };
+    ov.querySelector(".lc-x").onclick = () => sai(null);
+    const achou = c => { c = String(c || "").trim(); if (!c) return; try{ navigator.vibrate && navigator.vibrate(60); }catch(e){} sai(c); };
+    try{
+      const det = typeof getDetector === "function" ? await getDetector() : null;
+      const cons = { audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } };
+      if (det){
+        st = await navigator.mediaDevices.getUserMedia(cons); if (!vivo){ st.getTracks().forEach(k => k.stop()); return; }
+        v.srcObject = st; await v.play();
+        const tick = async () => { if (!vivo) return; try{ if (v.readyState >= 2){ const r = await det.detect(v); if (r && r.length){ achou(r[0].rawValue); return; } } }catch(e){} t = setTimeout(tick, 90); };
+        tick();
+      } else if (typeof getZX === "function"){
+        zx = await getZX(); await zx.decodeFromConstraints(cons, v, res => { if (res && vivo) achou(res.getText()); }); st = v.srcObject;
+      } else { toast("Leitor indisponível. Digite o código."); sai(null); }
+    }catch(e){ const m = String(e && (e.name || e.message) || e); toast(/NotAllowed|Permission/i.test(m) ? "Permissão da câmera negada." : "Não foi possível abrir a câmera."); sai(null); }
+  });
+}
+const prodPorCodigo = c => { try{ return DB.items[normCode(String(c).replace(/\D/g, ""))] || null; }catch(e){ return null; } };
+/* botão de câmera no pedido entre lojas */
+const novaEncSemCam = novaEnc;
+novaEnc = function(){
+  novaEncSemCam();
+  const ov = [...document.querySelectorAll(".overlay")].pop(), inp = ov && ov.querySelector("#ncBusca"); if (!inp) return;
+  const w = document.createElement("div"); w.className = "ex-campo"; inp.replaceWith(w); w.appendChild(inp);
+  w.insertAdjacentHTML("beforeend", `<button type="button" class="ex-cam" aria-label="Ler código de barras">${svg("scan")}</button>`);
+  w.querySelector(".ex-cam").onclick = async () => { const c = await lerCodigo("Código do produto"); if (!c) return;
+    inp.value = c; inp.dispatchEvent(new Event("input"));
+    const b = ov.querySelector("#ncSug [data-pc]"); if (b) b.click(); else toast("Código lido. Não achei na base: o pedido vai com o código."); };
+};
+
+/* ===== PEDIDOS DA DISTRIBUIDORA ===== */
+const DISTS = ["Armazém Mateus", "Rio Piranhas"];
+let encModo = "lojas", PD = null, pdSt = "pedido", pdLoja = "";
+document.head.insertAdjacentHTML("beforeend", `<style>
+  .ex-modo{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--card);border-radius:20px;padding:5px;margin:0 0 12px}
+  .ex-modo button{display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:16px;padding:12px 8px;background:transparent;color:var(--muted);font-family:inherit;font-weight:800;font-size:14px;cursor:pointer}
+  .ex-modo button svg{width:18px;height:18px}
+  .ex-modo button.on{background:var(--red);color:#fff;box-shadow:0 6px 16px rgba(215,20,26,.25)}
+  .pd-dist{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;padding:5px 10px;border-radius:999px;background:#FFF4CC;color:#6A4D00}
+  body.escuro .pd-dist{background:#3A3000;color:#FFE27A}
+  .pd-it{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line,#EEE9E2)}
+  .pd-it:first-child{border-top:0}
+  .pd-it span{flex:1;font-size:14px;font-weight:600}
+  .pd-it small{color:var(--muted)}
+  .pd-it button{border:0;background:var(--bg);color:var(--ink);width:30px;height:30px;border-radius:10px;font-weight:800;cursor:pointer}
+  .pd-lista{background:var(--bg);border-radius:14px;padding:4px 12px;margin-top:6px}
+  .pd-dists{display:flex;gap:6px;flex-wrap:wrap}
+  .pd-dists button{border:1.5px solid #E3DFD8;background:var(--card);color:var(--ink);border-radius:12px;padding:9px 12px;font-family:inherit;font-weight:700;font-size:13px;cursor:pointer}
+  .pd-dists button.on{border-color:var(--red);background:#FFF5F5;color:var(--red)}
+  body.escuro .pd-dists button{background:#1F1F23;border-color:#34343A}
+  body.escuro .pd-dists button.on{background:#3A1214;border-color:#FF6B70;color:#FF8A8E}
+  .ex-acoes .azul{background:#1F6FEB;color:#fff}
+</style>`);
+(function(){
+  const nova = document.getElementById("enNova");
+  nova.insertAdjacentHTML("beforebegin", `<div class="ex-modo" id="enModo"><button data-emd="lojas" class="on">${svg("caixa")}Entre lojas</button><button data-emd="dist">${svg("distr")}Distribuidora</button></div>`);
+  document.querySelectorAll("[data-emd]").forEach(b => b.onclick = async () => { encModo = b.dataset.emd; if (encModo === "dist" && !PD) await carregaPd(); desenhaEnc(); });
+  nova.onclick = () => encModo === "dist" ? novoPd() : novaEnc();
+})();
+async function carregaPd(){ try{ PD = await rpc("pd_listar", { p_token: SESSION.token }) || []; }catch(e){ PD = PD || []; toast(msgErro(e)); } return PD; }
+const pdTxtSt = p => p.status === "pedido" ? `<span class="ex-st pend">⏳ Aguardando chegar</span>` : p.status === "chegou" ? `<span class="ex-st ok">📦 Chegou na loja</span>` : p.status === "entregue" ? `<span class="ex-st can">✔ Entregue</span>` : `<span class="ex-st rec">Cancelado</span>`;
+function cardPd(p){
+  const it = p.itens || [];
+  const tl = `<div class="ex-tl"><div class="ok"><b>${esc(primeiroNome(p.colaborador))}</b> registrou <small>· ${esc(p.loja)} · ${quandoRel(p.criado_em)}</small>${p.obs ? `<em>“${esc(p.obs)}”</em>` : ""}</div>
+    ${p.chegou_em ? `<div class="ok"><b>${esc(primeiroNome(p.chegou_por))}</b> marcou que chegou <small>· ${quandoRel(p.chegou_em)}</small></div>` : p.status === "pedido" ? `<div class="pend">Aguardando a distribuidora entregar</div>` : ""}
+    ${p.entregue_em ? `<div class="ok"><b>${esc(primeiroNome(p.entregue_por))}</b> entregou ao cliente <small>· ${quandoRel(p.entregue_em)}</small></div>` : ""}</div>`;
+  const ac = p.status === "pedido" ? `<button class="ok" data-pdch="${p.id}">${svg("ok")}Chegou</button><button class="wa" data-pdwa="${p.id}">${svg("wa")}WhatsApp</button>`
+    : p.status === "chegou" ? `<button class="wa" data-pdwa="${p.id}">${svg("wa")}Avisar cliente</button><button class="azul" data-pden="${p.id}">${svg("ok")}Entregue</button>`
+    : `<button class="wa" data-pdwa="${p.id}">${svg("wa")}WhatsApp</button>`;
+  return `<div class="ex-card"><div class="ex-cab"><div class="ex-av">${esc(iniciais(p.cliente))}</div><div class="g"><b>${esc(p.cliente)}</b><small>📱 ${esc(foneFmt(p.whatsapp))}${ehAdm() ? " · " + esc(p.loja) : ""}</small></div>${p.distribuidora ? `<span class="pd-dist">${esc(p.distribuidora)}</span>` : ""}</div>
+    <div class="ex-itens pd-itens">${it.map(x => `<div><span>${x.q}x ${esc(x.d)}</span>${x.c ? `<em>Cód. ${esc(x.c)}</em>` : ""}</div>`).join("")}</div>
+    <div class="ex-cod">${pdTxtSt(p)}</div>${tl}
+    <div class="ex-acoes">${ac}${p.status !== "entregue" ? `<button class="x" data-pded="${p.id}" aria-label="Editar">${svg("lapis")}</button>` : ""}</div></div>`;
+}
+function desenhaPd(){
+  const L = document.getElementById("enLista"), seg = document.getElementById("enSeg"), fil = document.getElementById("enFiltros");
+  const P = (PD || []).filter(p => !pdLoja || p.loja === pdLoja), n = s => P.filter(p => p.status === s).length;
+  document.getElementById("enNova").innerHTML = `${svg("cesta")}Registrar pedido do cliente`; document.getElementById("enNova").style.display = "";
+  document.getElementById("enLoja").textContent = ehAdm() ? "ADMINISTRADOR · TODAS AS LOJAS" : `LOJA ${numLoja(SESSION.loja)} · ${String(SESSION.loja || "").toUpperCase()}`;
+  document.getElementById("enSub").textContent = `${n("pedido")} aguardando · ${n("chegou")} na loja para entregar`;
+  seg.innerHTML = [["pedido", "Aguardando", n("pedido")], ["chegou", "Chegou", n("chegou")], ["entregue", "Entregues", 0]].map(([k, t, c]) => `<button class="${pdSt === k ? "on" : ""}" data-pst="${k}">${t}${c ? `<span class="ex-badge">${c}</span>` : ""}</button>`).join("");
+  fil.innerHTML = ehAdm() ? `<div class="ex-chips">${[["", "Todas as lojas"]].concat(LOJAS.map(l => [l, numLoja(l) + " · " + l])).map(([k, t]) => `<button class="${pdLoja === k ? "on" : ""}" data-plj="${k}">${t}</button>`).join("")}</div>` : "";
+  const lista = P.filter(p => pdSt === "entregue" ? (p.status === "entregue" || p.status === "cancelado") : p.status === pdSt);
+  let html = "", dia = ""; lista.forEach(p => { const dd = diaTxt(p.criado_em); if (dd !== dia){ dia = dd; html += `<div class="ex-dia">${dd}</div>`; } html += cardPd(p); });
+  L.innerHTML = html || `<div class="ex-vazio">${svg("cesta")}${pdSt === "pedido" ? "Nenhum pedido aguardando a distribuidora.<br>Toque em <b>Registrar pedido do cliente</b> para anotar um." : pdSt === "chegou" ? "Nenhum pedido esperando o cliente buscar." : "Os pedidos entregues aparecem aqui."}</div>`;
+  seg.querySelectorAll("[data-pst]").forEach(b => b.onclick = () => { pdSt = b.dataset.pst; desenhaPd(); });
+  fil.querySelectorAll("[data-plj]").forEach(b => b.onclick = () => { pdLoja = b.dataset.plj; desenhaPd(); });
+  const ach = id => PD.find(p => p.id === +id);
+  const muda = async (p, s, msg) => { try{ const r = await rpc("pd_status", { p_token: SESSION.token, p_id: p.id, p_status: s }); Object.assign(p, r); toast(msg); desenhaPd(); return true; }catch(e){ toast(msgErro(e)); return false; } };
+  L.querySelectorAll("[data-pdch]").forEach(b => b.onclick = () => { const p = ach(b.dataset.pdch);
+    confirmBox(`O pedido de <b>${esc(p.cliente)}</b> chegou na loja?`, async () => { if (await muda(p, "chegou", "Marcado como chegou. 📦"))
+      confirmBox(`Quer avisar <b>${esc(primeiroNome(p.cliente))}</b> pelo WhatsApp agora?`, () => waPd(p, true), { title: "Avisar o cliente", yes: "Avisar no WhatsApp", no: "Depois" }); }, { yes: "Chegou" }); });
+  L.querySelectorAll("[data-pden]").forEach(b => b.onclick = () => { const p = ach(b.dataset.pden); confirmBox(`Confirmar que <b>${esc(p.cliente)}</b> já recebeu o pedido?`, () => muda(p, "entregue", "Pedido entregue. ✔"), { yes: "Entregue" }); });
+  L.querySelectorAll("[data-pdwa]").forEach(b => b.onclick = () => { const p = ach(b.dataset.pdwa); waPd(p, p.status === "chegou"); });
+  L.querySelectorAll("[data-pded]").forEach(b => b.onclick = () => novoPd(ach(b.dataset.pded)));
+}
+function waPd(p, chegou){
+  const nome = String(p.cliente).split(/\s+/)[0], itens = (p.itens || []).map(x => `• ${x.q}x ${x.d}`).join("\n");
+  const texto = chegou ? `Seu pedido chegou na *Farmácia Mais Popular – ${p.loja}*! 🎉\n\n${itens}\n\nJá está separado esperando por você.`
+    : `Recebemos o seu pedido na *Farmácia Mais Popular – ${p.loja}*.\n\n${itens}\n\nAssim que chegar da distribuidora, avisamos você por aqui.`;
+  mandaWhats({ cliente: nome, whatsapp: p.whatsapp, texto });
+}
+function novoPd(ed){
+  const P = { itens: ed ? JSON.parse(JSON.stringify(ed.itens || [])) : [], dist: ed ? ed.distribuidora || "" : "" };
+  folha(`<h3 style="margin:0 0 4px;font-size:20px">${ed ? "Editar pedido" : "Pedido da distribuidora"}</h3><p style="margin:0 0 12px;color:#6B6B75;font-size:14px">Anote o que o cliente encomendou. Quando chegar, avise pelo WhatsApp.</p>
+    <div class="ex-f"><label>Nome do cliente *<input id="pdNome" maxlength="80" autocomplete="off" value="${esc(ed ? ed.cliente : "")}" placeholder="Ex.: Seu José (Rua do Sol)"></label>
+    <label>WhatsApp do cliente *<input id="pdWa" inputmode="tel" autocomplete="off" value="${esc(ed ? foneFmt(ed.whatsapp) : "")}" placeholder="(86) 9 9999-9999"></label>
+    <label>Distribuidora<div class="pd-dists">${DISTS.map(d => `<button type="button" data-pdd="${esc(d)}">${esc(d)}</button>`).join("")}<button type="button" data-pdd="*">Outra</button></div><input id="pdOutra" maxlength="60" placeholder="Nome da distribuidora" style="display:none;margin-top:6px"></label>
+    <label>Produtos *<div class="ex-campo"><input id="pdBusca" autocomplete="off" placeholder="Código de barras ou nome"><button type="button" class="ex-cam" id="pdCam" aria-label="Ler código de barras">${svg("scan")}</button></div></label>
+    <div class="ex-sug" id="pdSug"></div><div class="pd-lista" id="pdLista"></div>
+    <label>Observação (opcional)<input id="pdObs" maxlength="300" value="${esc(ed && ed.obs || "")}" placeholder="Ex.: já pagou · quer na sexta"></label></div>
+    <div class="row" style="margin-top:14px">${ed ? `<button class="bigbtn btn-ghost" id="pdDel" style="font-size:15px;padding:12px;flex:0 0 auto;color:var(--red)">Excluir</button>` : `<button class="bigbtn btn-ghost" id="pdNo" style="font-size:15px;padding:12px">Cancelar</button>`}<button class="bigbtn btn-red" id="pdSim" style="font-size:15px;padding:12px">${ed ? "Salvar" : "Registrar pedido"}</button></div>`, ov => {
+    const q = s => ov.querySelector(s), inp = q("#pdBusca"), sug = q("#pdSug"), wa = q("#pdWa"), outra = q("#pdOutra");
+    wa.oninput = () => { const d = wa.value.replace(/\D/g, "").slice(0, 11); wa.value = d.length > 2 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length > 10 ? 7 : 6)}${d.length > 6 ? "-" + d.slice(d.length > 10 ? 7 : 6) : ""}` : d; };
+    const marcaDist = () => { const outro = P.dist && !DISTS.includes(P.dist); ov.querySelectorAll("[data-pdd]").forEach(b => b.classList.toggle("on", b.dataset.pdd === P.dist || (b.dataset.pdd === "*" && (outro || P.dist === "*")))); outra.style.display = (outro || P.dist === "*") ? "" : "none"; if (outro) outra.value = P.dist; };
+    ov.querySelectorAll("[data-pdd]").forEach(b => b.onclick = () => { P.dist = P.dist === b.dataset.pdd ? "" : b.dataset.pdd; if (P.dist === "*") outra.value = ""; marcaDist(); if (P.dist === "*") outra.focus(); });
+    marcaDist();
+    const pintaLista = () => { const l = q("#pdLista"); l.style.display = P.itens.length ? "" : "none";
+      l.innerHTML = P.itens.map((x, i) => `<div class="pd-it"><span>${esc(x.d)}${x.c ? `<br><small>${esc(x.c)}</small>` : ""}</span><button type="button" data-pm="${i}">−</button><b>${x.q}</b><button type="button" data-pp="${i}">+</button></div>`).join("");
+      l.querySelectorAll("[data-pm]").forEach(b => b.onclick = () => { const x = P.itens[+b.dataset.pm]; x.q--; if (x.q < 1) P.itens.splice(+b.dataset.pm, 1); pintaLista(); });
+      l.querySelectorAll("[data-pp]").forEach(b => b.onclick = () => { P.itens[+b.dataset.pp].q++; pintaLista(); }); };
+    const add = (d, c) => { const j = P.itens.find(x => (c && x.c === c) || x.d === d); if (j) j.q++; else P.itens.push({ d, c: c || "", q: 1 }); inp.value = ""; sug.innerHTML = ""; pintaLista(); };
+    const pinta = () => { const t = inp.value.trim(); if (t.length < 2){ sug.innerHTML = ""; return; }
+      const dg = t.replace(/\D/g, ""); let res = [];
+      if (dg.length >= 6 && dg.length === t.replace(/\s/g, "").length){ const it = prodPorCodigo(dg); if (it) res = [it]; } else { try{ res = searchName(t).slice(0, 6); }catch(e){} }
+      sug.innerHTML = res.map(it => `<button type="button" data-pa="${esc(it.c)}"><span>${esc(it.d)}</span><small>+ adicionar</small></button>`).join("") + `<button type="button" data-plv="1"><span>Adicionar “${esc(t)}”</span><small>como escrito</small></button>`;
+      sug.querySelectorAll("[data-pa]").forEach(b => b.onclick = () => { const it = res.find(x => String(x.c) === b.dataset.pa); add(it.d, String(it.c)); });
+      sug.querySelector("[data-plv]").onclick = () => add(t, /^\d{6,}$/.test(dg) ? dg : ""); };
+    inp.oninput = pinta; inp.onkeydown = e => { if (e.key === "Enter"){ e.preventDefault(); const b = sug.querySelector("button"); if (b) b.click(); } };
+    q("#pdCam").onclick = async () => { const c = await lerCodigo("Código do produto"); if (!c) return; const it = prodPorCodigo(c); if (it) add(it.d, String(it.c)); else { inp.value = c; pinta(); toast("Não achei esse código na base. Confira e adicione."); } };
+    pintaLista(); setTimeout(() => q("#pdNome").focus(), 60);
+    if (q("#pdNo")) q("#pdNo").onclick = () => ov.remove();
+    if (q("#pdDel")) q("#pdDel").onclick = () => confirmBox(`Excluir o pedido de <b>${esc(ed.cliente)}</b>?`, async () => { try{ await rpc("pd_excluir", { p_token: SESSION.token, p_id: ed.id }); PD = PD.filter(x => x.id !== ed.id); ov.remove(); desenhaPd(); toast("Pedido excluído."); }catch(e){ toast(msgErro(e)); } });
+    q("#pdSim").onclick = async () => {
+      const nome = q("#pdNome").value.trim(), fone = wa.value.replace(/\D/g, ""), dist = P.dist === "*" ? outra.value.trim() : P.dist;
+      if (nome.length < 2){ toast("Digite o nome do cliente."); q("#pdNome").focus(); return; }
+      if (fone.length < 10){ toast("Coloque o WhatsApp do cliente com DDD."); wa.focus(); return; }
+      if (!P.itens.length){ if (inp.value.trim().length > 2) add(inp.value.trim(), ""); else { toast("Adicione pelo menos um produto."); inp.focus(); return; } }
+      const b = q("#pdSim"); b.disabled = true; b.textContent = "Salvando…";
+      try{ const r = await rpc("pd_salvar", { p_token: SESSION.token, p_id: ed ? ed.id : null, p_cliente: nome, p_whatsapp: fone, p_distribuidora: dist, p_itens: P.itens, p_obs: q("#pdObs").value });
+        if (ed) Object.assign(ed, r); else { PD = [r].concat(PD || []); pdSt = "pedido"; }
+        ov.remove(); desenhaPd();
+        if (!ed) confirmBox(`Pedido de <b>${esc(nome)}</b> registrado.<br>Quer mandar a confirmação no WhatsApp?`, () => waPd(r, false), { title: "Registrado ✅", yes: "Mandar no WhatsApp", no: "Fechar" }); else toast("Pedido atualizado.");
+      }catch(e){ b.disabled = false; b.textContent = ed ? "Salvar" : "Registrar pedido"; toast(msgErro(e)); }
+    };
+  });
+}
+const desenhaEncLojas = desenhaEnc;
+desenhaEnc = function(){
+  document.querySelectorAll("[data-emd]").forEach(b => b.classList.toggle("on", b.dataset.emd === encModo));
+  if (encModo === "dist"){ desenhaPd(); return; }
+  document.getElementById("enNova").innerHTML = `${svg("caixa")}Pedir produto de outra loja`;
+  desenhaEncLojas();
+};
+const abreEncLojas = abreEnc;
+abreEnc = async function(aba){ if (aba === "dist"){ encModo = "dist"; aba = undefined; } else if (aba) encModo = "lojas"; if (encModo === "dist") await carregaPd(); return abreEncLojas(aba); };
+Object.assign(ERROS, { INFORME_WHATSAPP: "Coloque o WhatsApp do cliente com DDD.", INFORME_PRODUTO: "Adicione pelo menos um produto.", NAO_ENCONTRADO: "Pedido não encontrado. Atualize a tela." });
+
 /* ===== NOVIDADES DO APP (tutorial das funções novas) =====
    Para anunciar uma novidade: acrescente um bloco no INÍCIO de NOVIDADES com um id novo (data).
-   Cada colaborador vê o tutorial uma vez, ao abrir o app; depois fica em Menu → Novidades do app. */
+   Cada colaborador vê o tutorial uma vez, ao abrir o app. Enquanto não vê, fica em Menu → Novidades do app; depois de visto, some até a próxima novidade. */
 const NOVIDADES = [
+  { id: "2026-12-12", itens: [
+    { e: "✨", t: "Visual novo: Liquid Glass", x: "O app ficou com cara de vidro, inspirado no iPhone: cartões translúcidos, botões em gel e luzes que se mexem no fundo. Funciona no tema claro e no escuro." },
+    { e: "🧭", t: "Barra de atalhos", x: "Embaixo da tela agora tem uma barra flutuante com <b>Início, Consultar, Cesta, Encomendas e Menu</b>. Ela encolhe quando você rola e mostra quantos itens tem na cesta." },
+    { e: "🚚", t: "Pedidos da distribuidora", x: "Em <b>Encomendas → Distribuidora</b>, registre o que o cliente encomendou, com nome e WhatsApp. Quando chegar, toque em <b>Chegou</b> e avise o cliente com um toque.", ir: "dist", btn: "Abrir pedidos" },
+    { e: "📷", t: "Leitor de código nas encomendas", x: "Ao pedir produto de outra loja ou da distribuidora, toque no botão vermelho da <b>câmera</b> e leia o código de barras: o produto entra sozinho." , ir: "enc", btn: "Abrir encomendas" }
+  ] },
   { id: "2026-12-11", itens: [
     { e: "💾", t: "Orçamentos salvos", x: "Na cesta, toque em <b>Guardar orçamento do cliente</b>. Coloque o nome e o WhatsApp: o orçamento fica salvo e você manda para o cliente com um toque.", ir: "orc", btn: "Ver orçamentos" },
     { e: "📦", t: "Encomendas entre filiais", x: "Precisa de um produto de outra loja? Em <b>Encomendas</b>, peça pelo código ou nome. A outra loja recebe o aviso de <b>Pendências</b> e responde <b>Transferido</b> ou <b>Recusado</b>.", ir: "enc", btn: "Abrir encomendas" },
@@ -2499,7 +2693,7 @@ function abreNovidades(){
   const I = nvItens(); let k = 0;
   const ov = document.createElement("div"); ov.className = "nv-ov"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Novidades do app");
   const marca = () => { try{ localStorage.setItem(nvChave(), NOVIDADES[0].id); }catch(e){} document.querySelectorAll('[data-ir="novid"] .ex-badge,[data-sbir="novid"] .ex-badge').forEach(s => s.remove()); };
-  const fecha = () => { marca(); ov.remove(); };
+  const fecha = () => { marca(); ov.remove(); try{ if (document.body.classList.contains("desk") && typeof desenhaSidebar === "function") desenhaSidebar(); }catch(e){} };
   const pinta = () => {
     const it = I[k], ult = k === I.length - 1;
     ov.innerHTML = `<div class="nv-card"><div class="nv-topo"><span class="nv-tag">NOVIDADE</span><span class="nv-cont">${k + 1} de ${I.length}</span><span class="nv-emo">${it.e}</span></div>
@@ -2508,7 +2702,7 @@ function abreNovidades(){
       <div class="nv-pe">${ult ? "" : `<button class="nv-pular">Pular</button>`}<button class="nv-prox">${ult ? "Entendi!" : "Próximo"}</button></div></div>`;
     const p = ov.querySelector(".nv-pular"); if (p) p.onclick = fecha;
     ov.querySelector(".nv-prox").onclick = () => { if (ult) fecha(); else { k++; pinta(); } };
-    const v = ov.querySelector("[data-nvir]"); if (v) v.onclick = () => { const d = v.dataset.nvir; fecha(); if (d === "conc"){ if (typeof sbIr === "function" && document.body.classList.contains("desk")) sbIr("conc"); else { irPara("comp"); setTimeout(() => { const x = document.getElementById("cpAbrirAdmin"); if (x) x.click(); }, 420); } } else irPara(d); };
+    const v = ov.querySelector("[data-nvir]"); if (v) v.onclick = () => { const d = v.dataset.nvir; fecha(); if (d === "dist"){ fechaGaveta(); setTimeout(() => { atendimento = true; abreEnc("dist"); }, 180); return; } if (d === "conc"){ if (typeof sbIr === "function" && document.body.classList.contains("desk")) sbIr("conc"); else { irPara("comp"); setTimeout(() => { const x = document.getElementById("cpAbrirAdmin"); if (x) x.click(); }, 420); } } else irPara(d); };
   };
   let x0 = null;
   ov.addEventListener("touchstart", e => { x0 = e.touches[0].clientX; }, {passive:true});
@@ -2518,9 +2712,9 @@ function abreNovidades(){
 }
 /* menu: Novidades do app (com selo até ver) */
 const itensMenuNv = itensMenu;
-itensMenu = function(){ const I = itensMenuNv(), i = I.findIndex(x => x[0] === "tema"); I.splice(i < 0 ? I.length : i, 0, ["novid", "novid", "Novidades do app"]); return I; };
+itensMenu = function(){ const I = itensMenuNv(); if (!SESSION || nvVisto()) return I; const i = I.findIndex(x => x[0] === "tema"); I.splice(i < 0 ? I.length : i, 0, ["novid", "novid", "Novidades do app"]); return I; };
 const gruposDeskNv = gruposDesk;
-gruposDesk = function(){ const G = gruposDeskNv(), c = G.find(g => g.k === "conta"); if (c) c.it.unshift(["novid", "novid", "Novidades do app"]); return G; };
+gruposDesk = function(){ const G = gruposDeskNv(), c = G.find(g => g.k === "conta"); if (c && SESSION && !nvVisto()) c.it.unshift(["novid", "novid", "Novidades do app"]); return G; };
 const desenhaGavetaNv = desenhaGaveta;
 desenhaGaveta = function(){ desenhaGavetaNv(); if (SESSION && !nvVisto()) document.querySelectorAll('[data-ir="novid"],[data-sbir="novid"]').forEach(b => { if (!b.querySelector(".ex-badge")){ const s = document.createElement("span"); s.className = "ex-badge"; s.textContent = "novo"; b.appendChild(s); } }); };
 const irParaNv = irPara;
@@ -2534,6 +2728,115 @@ document.head.insertAdjacentHTML("beforeend", `<style>
   body.escuro .toast{background:#2A2A31;color:#F2F2F5;border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 28px rgba(0,0,0,.55)}
   body.escuro .manual button{color:#0B0B0D}
 </style>`);
+
+/* ===== VISUAL LIQUID GLASS (vidro) =====
+   Fundo com manchas de luz vermelha/amarela + superfícies de vidro (desfoque, brilho na borda e reflexo).
+   No Chrome/Android (e no APK) os botões flutuantes também refratam o que passa por trás. */
+document.body.classList.add("vidro");
+document.body.insertAdjacentHTML("afterbegin", `<div id="lgFundo" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="lgRefr" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+  <feTurbulence type="fractalNoise" baseFrequency="0.008 0.012" numOctaves="2" seed="7" result="r"/>
+  <feGaussianBlur in="r" stdDeviation="2" result="rb"/>
+  <feDisplacementMap in="SourceGraphic" in2="rb" scale="38" xChannelSelector="R" yChannelSelector="G"/>
+</filter></svg>`);
+document.head.insertAdjacentHTML("beforeend", `<style>
+  html{background:#F4EFEA} html.escuro{background:#060607}
+  body.vidro{background:transparent!important}
+  #lgFundo{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+  #lgFundo i{position:absolute;border-radius:50%;filter:blur(60px);opacity:.75;will-change:transform}
+  #lgFundo .a{width:70vmax;height:70vmax;left:-25vmax;top:-30vmax;background:radial-gradient(circle,#FF4A3D 0%,rgba(255,74,61,0) 65%);animation:lgA 26s ease-in-out infinite alternate}
+  #lgFundo .b{width:60vmax;height:60vmax;right:-25vmax;top:10vh;background:radial-gradient(circle,#FFD21F 0%,rgba(255,210,31,0) 65%);animation:lgB 32s ease-in-out infinite alternate}
+  #lgFundo .c{width:55vmax;height:55vmax;left:-10vmax;bottom:-30vmax;background:radial-gradient(circle,#FF8A3D 0%,rgba(255,138,61,0) 65%);animation:lgC 28s ease-in-out infinite alternate}
+  #lgFundo .d{width:45vmax;height:45vmax;right:-5vmax;bottom:-20vmax;background:radial-gradient(circle,#D7141A 0%,rgba(215,20,26,0) 65%);opacity:.5;animation:lgA 36s ease-in-out infinite alternate-reverse}
+  body.escuro #lgFundo i{opacity:.32} body.escuro #lgFundo .b{opacity:.16}
+  @keyframes lgA{to{transform:translate(18vw,14vh) scale(1.15)}} @keyframes lgB{to{transform:translate(-22vw,18vh) scale(.9)}} @keyframes lgC{to{transform:translate(20vw,-12vh) scale(1.1)}}
+  @media (prefers-reduced-motion:reduce){#lgFundo i{animation:none}}
+
+  /* superfícies de vidro */
+  body.vidro :is(.cardv,.tile:not(.larga),.lista,.panel,.ex-card,.ex-home,.ex-busca,.ex-vazio,.lemb,.dcard,.cb-home,.tb-card,.pr-g,.ci,.ctotal,.cvazia,.entrega,.sel,.mt-rod,.cp-card,.cp-sum,.cp-tile){
+    background:radial-gradient(130% 70% at 0% 0%,rgba(255,255,255,.55),rgba(255,255,255,0) 55%),linear-gradient(160deg,rgba(255,255,255,.62),rgba(255,255,255,.38))!important;
+    -webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);
+    border:1px solid rgba(255,255,255,.75)!important;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(255,255,255,.35),0 10px 30px rgba(120,30,20,.10)!important}
+  body.vidro.escuro :is(.cardv,.tile:not(.larga),.lista,.panel,.ex-card,.ex-home,.ex-busca,.ex-vazio,.lemb,.dcard,.cb-home,.tb-card,.pr-g,.ci,.ctotal,.cvazia,.entrega,.sel,.mt-rod,.cp-card,.cp-sum,.cp-tile){
+    background:radial-gradient(130% 70% at 0% 0%,rgba(255,255,255,.10),rgba(255,255,255,0) 55%),linear-gradient(160deg,rgba(38,38,44,.62),rgba(20,20,24,.46))!important;
+    border-color:rgba(255,255,255,.10)!important;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -1px 0 rgba(255,255,255,.04),0 12px 34px rgba(0,0,0,.45)!important}
+
+  /* controles flutuantes: vidro mais transparente, com refração no Chrome/Android */
+  body.vidro :is(.rbtn,.ex-seg,.ex-modo,.chips,.mchips button,.lg-dock){
+    background:linear-gradient(160deg,rgba(255,255,255,.55),rgba(255,255,255,.22))!important;
+    -webkit-backdrop-filter:blur(14px) saturate(190%);backdrop-filter:blur(14px) saturate(190%);
+    backdrop-filter:url(#lgRefr) blur(10px) saturate(190%);
+    border:1px solid rgba(255,255,255,.8)!important;
+    box-shadow:inset 0 1px 1px rgba(255,255,255,1),inset 0 -2px 6px rgba(255,255,255,.35),0 8px 24px rgba(120,30,20,.14)!important}
+  body.vidro.escuro :is(.rbtn,.ex-seg,.ex-modo,.chips,.mchips button,.lg-dock){
+    background:linear-gradient(160deg,rgba(60,60,68,.55),rgba(24,24,28,.32))!important;border-color:rgba(255,255,255,.14)!important;
+    box-shadow:inset 0 1px 1px rgba(255,255,255,.22),inset 0 -2px 6px rgba(255,255,255,.05),0 10px 28px rgba(0,0,0,.5)!important}
+  body.vidro :is(.ex-seg,.ex-modo) button.on{background:linear-gradient(160deg,rgba(255,255,255,.95),rgba(255,255,255,.7))!important;color:var(--ink)!important;box-shadow:inset 0 1px 0 #fff,0 4px 14px rgba(0,0,0,.10)!important}
+  body.vidro.escuro :is(.ex-seg,.ex-modo) button.on{background:linear-gradient(160deg,rgba(255,255,255,.22),rgba(255,255,255,.10))!important;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 4px 14px rgba(0,0,0,.3)!important}
+  body.vidro .ex-modo button.on{color:var(--red)!important} body.vidro.escuro .ex-modo button.on{color:#FF6B70!important}
+
+  /* botões vermelhos viram "gel" vermelho translúcido */
+  body.vidro :is(.btn-red,.ex-add,.nv-prox,.ex-cam,.tile.larga){
+    color:#fff!important;background:linear-gradient(180deg,rgba(240,46,52,.92),rgba(196,14,20,.92))!important;
+    -webkit-backdrop-filter:blur(10px) saturate(160%);backdrop-filter:blur(10px) saturate(160%);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 4px rgba(120,0,0,.25),0 10px 24px rgba(215,20,26,.32)!important;border:1px solid rgba(255,255,255,.25)!important}
+
+  /* folhas (pop-ups de baixo), avisos e o menu lateral */
+  body.vidro .overlay{background:rgba(20,10,10,.28);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+  body.vidro :is(.sheet,.nv-card,#dialog .box,.dialog .box){
+    background:linear-gradient(170deg,rgba(255,255,255,.86),rgba(255,255,255,.72))!important;
+    -webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);
+    box-shadow:inset 0 1px 0 #fff,0 -10px 40px rgba(0,0,0,.18)!important;border:1px solid rgba(255,255,255,.8)}
+  body.vidro.escuro :is(.sheet,.nv-card,#dialog .box,.dialog .box){background:linear-gradient(170deg,rgba(36,36,42,.88),rgba(20,20,24,.82))!important;border-color:rgba(255,255,255,.10);box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 -10px 40px rgba(0,0,0,.6)!important}
+  body.vidro:not(.desk) #gaveta nav{background:linear-gradient(170deg,rgba(255,255,255,.78),rgba(255,255,255,.62))!important;-webkit-backdrop-filter:blur(28px) saturate(180%);backdrop-filter:blur(28px) saturate(180%);border-right:1px solid rgba(255,255,255,.8)}
+  body.vidro.escuro:not(.desk) #gaveta nav{background:linear-gradient(170deg,rgba(30,30,36,.82),rgba(16,16,20,.74))!important;border-right-color:rgba(255,255,255,.08)}
+  body.vidro .toast{background:linear-gradient(170deg,rgba(40,40,46,.82),rgba(24,24,28,.78))!important;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.18);color:#fff!important}
+
+  /* dock flutuante (celular) */
+  .lg-dock{position:fixed;left:50%;bottom:calc(14px + var(--safe-bot,0px));transform:translateX(-50%);z-index:15;display:flex;gap:2px;padding:6px;border-radius:30px;transition:transform .35s cubic-bezier(.2,.9,.3,1.2),padding .3s,opacity .2s}
+  .lg-dock button{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:62px;padding:7px 8px 6px;border:0;background:transparent;color:var(--ink);font-family:inherit;font-size:10.5px;font-weight:700;border-radius:24px;cursor:pointer;transition:color .2s,min-width .3s,padding .3s}
+  .lg-dock button svg{width:22px;height:22px}
+  .lg-dock button.on{color:var(--red)}
+  body.escuro .lg-dock button.on{color:#FF6B70}
+  .lg-dock .lente{position:absolute;z-index:0;top:6px;bottom:6px;border-radius:24px;background:linear-gradient(160deg,rgba(255,255,255,.98),rgba(255,255,255,.82));box-shadow:inset 0 1px 0 #fff,inset 0 -1px 2px rgba(0,0,0,.06),0 4px 12px rgba(0,0,0,.10);transition:left .45s cubic-bezier(.3,1.4,.4,1),width .45s cubic-bezier(.3,1.4,.4,1),transform .2s}
+  body.escuro .lg-dock .lente{background:linear-gradient(160deg,rgba(70,70,78,.95),rgba(44,44,50,.92));box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 4px 12px rgba(0,0,0,.4)}
+  .lg-dock .lente.aperta{transform:scale(1.12,.9)}
+  .lg-dock .bd{position:absolute;top:2px;right:12px;min-width:16px;height:16px;border-radius:8px;background:var(--red);color:#fff;font-size:10px;font-weight:800;display:grid;place-items:center;padding:0 4px}
+  .lg-dock.mini{transform:translateX(-50%) scale(.86);padding:4px}
+  .lg-dock.mini button span{display:none}
+  .lg-dock.mini button{min-width:52px;padding:8px}
+  body.desk .lg-dock,body.no-dock .lg-dock{display:none}
+  body.vidro:not(.desk) .app{padding-bottom:calc(96px + var(--safe-bot,0px))}
+</style>`);
+(function(){
+  const D = [["home","casa","Início"],["scan","scan","Consultar"],["cesta","cesta","Cesta"],["enc","caixa","Encomendas"],["menu","menu","Menu"]];
+  const dock = document.createElement("nav"); dock.className = "lg-dock"; dock.setAttribute("aria-label", "Atalhos");
+  dock.innerHTML = `<span class="lente"></span>` + D.map(([k, ic, t]) => `<button data-dk="${k}">${svg(ic)}<span>${t}</span></button>`).join("");
+  document.body.appendChild(dock);
+  const lente = dock.querySelector(".lente");
+  const marca = () => {
+    const vis = id => { const e = document.getElementById(id); return e && !e.classList.contains("hidden"); };
+    const k = vis("viewHome") ? "home" : vis("viewScan") ? "scan" : vis("viewCesta") ? "cesta" : vis("viewEnc") ? "enc" : "";
+    dock.querySelectorAll("[data-dk]").forEach(b => b.classList.toggle("on", b.dataset.dk === k));
+    const b = dock.querySelector(`[data-dk="${k}"]`);
+    if (b){ lente.style.opacity = 1; lente.style.left = b.offsetLeft + "px"; lente.style.width = b.offsetWidth + "px"; } else lente.style.opacity = 0;
+    const login = vis("viewLogin") || !SESSION; document.body.classList.toggle("no-dock", !!login);
+    const n = (typeof CESTA !== "undefined" && CESTA) ? CESTA.reduce((a, x) => a + (x.q || 1), 0) : 0, nb = dock.querySelector('[data-dk="cesta"]');
+    let s = nb.querySelector(".bd"); if (n){ if (!s){ s = document.createElement("i"); s.className = "bd"; nb.appendChild(s); } s.textContent = n; } else if (s) s.remove();
+    const pe = (typeof ENC !== "undefined" && ENC && ENC.pendentes) ? ENC.pendentes.length : 0, eb = dock.querySelector('[data-dk="enc"]');
+    let t = eb.querySelector(".bd"); if (pe){ if (!t){ t = document.createElement("i"); t.className = "bd"; eb.appendChild(t); } t.textContent = pe; } else if (t) t.remove();
+  };
+  dock.addEventListener("click", e => { const b = e.target.closest("[data-dk]"); if (!b) return;
+    lente.classList.add("aperta"); setTimeout(() => lente.classList.remove("aperta"), 220);
+    const k = b.dataset.dk; if (k === "menu"){ abreGaveta(); return; }
+    if (k === "scan") atendimento = true;
+    irPara(k); setTimeout(marca, 260); setTimeout(marca, 700); });
+  let y0 = 0; window.addEventListener("scroll", () => { const y = window.scrollY; dock.classList.toggle("mini", y > y0 + 4 && y > 120); if (y < y0 - 4) dock.classList.remove("mini"); y0 = y; setTimeout(marca, 360); }, { passive: true });
+  const showLg = window.show; window.show = show = function(v){ const r = showLg.apply(this, arguments); setTimeout(marca, 30); return r; };
+  setInterval(marca, 1500); setTimeout(marca, 300);
+})();
 
 /* ---------- ao entrar ---------- */
 const loginAnt = doLogin;
