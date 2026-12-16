@@ -2640,10 +2640,400 @@ const abreEncLojas = abreEnc;
 abreEnc = async function(aba){ if (aba === "dist"){ encModo = "dist"; aba = undefined; } else if (aba) encModo = "lojas"; if (encModo === "dist") await carregaPd(); return abreEncLojas(aba); };
 Object.assign(ERROS, { INFORME_WHATSAPP: "Coloque o WhatsApp do cliente com DDD.", INFORME_PRODUTO: "Adicione pelo menos um produto.", NAO_ENCONTRADO: "Pedido não encontrado. Atualize a tela." });
 
+/* ===== ARTES PARA REDES SOCIAIS (templates em canvas) =====
+   ART.desenha(tpl, dados) → canvas. dados = {itens:[{d, p, de, img}], titulo, selo, validade, ig, fone, logo, remedio}
+   img = HTMLImageElement já com fundo recortado (ART.recorta). */
+const ART = (() => {
+  const RED = "#D7141A", DRED = "#A50E13", YEL = "#FFC400", CREAM = "#F4F2EE", INK = "#1F1A17";
+  const F = (w, s) => `${w} ${s}px Poppins, Arial, sans-serif`;
+  const rr = (c, x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
+  const brl = v => (+v || 0).toFixed(2).replace(".", ",").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const quebra = (c, t, max, linhas) => { const P = String(t).split(/\s+/), L = []; let l = "";
+    P.forEach(w => { const s = l ? l + " " + w : w; if (c.measureText(s).width <= max) l = s; else { if (l) L.push(l); l = w; } }); if (l) L.push(l);
+    if (L.length > linhas){ L.length = linhas; let u = L[linhas - 1]; while (u && c.measureText(u + "…").width > max) u = u.slice(0, -1); L[linhas - 1] = u.trim() + "…"; } return L; };
+  const titulo = t => String(t || "").toLowerCase().replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(\d+)(Ml|Gr|G|Mg|Un|Und|Caps|Cprs)\b/g, (m, n, u) => n + u.toLowerCase());
+  /* recorta o fundo branco/claro das bordas e corta as sobras */
+  function recorta(img){
+    const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const c = cv.getContext("2d"); c.drawImage(img, 0, 0); let d; try{ d = c.getImageData(0, 0, W, H); }catch(e){ return img; }
+    const px = d.data, vis = new Uint8Array(W * H), fila = [], claro = i => px[i * 4 + 3] < 20 || (px[i * 4] > 232 && px[i * 4 + 1] > 232 && px[i * 4 + 2] > 232);
+    for (let x = 0; x < W; x++){ fila.push(x, (H - 1) * W + x); } for (let y = 0; y < H; y++){ fila.push(y * W, y * W + W - 1); }
+    while (fila.length){ const i = fila.pop(); if (vis[i] || !claro(i)) continue; vis[i] = 1; px[i * 4 + 3] = 0; const x = i % W, y = (i / W) | 0;
+      if (x > 0) fila.push(i - 1); if (x < W - 1) fila.push(i + 1); if (y > 0) fila.push(i - W); if (y < H - 1) fila.push(i + W); }
+    let x0 = W, y0 = H, x1 = 0, y1 = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (px[(y * W + x) * 4 + 3] > 20){ if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 <= x0 || y1 <= y0) return img;
+    c.putImageData(d, 0, 0); const o = document.createElement("canvas"); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1; o.getContext("2d").drawImage(cv, x0, y0, o.width, o.height, 0, 0, o.width, o.height); return o;
+  }
+  const dim = im => ({ w: im.naturalWidth || im.width, h: im.naturalHeight || im.height });
+  /* produto encaixado numa caixa, com sombra no chão */
+  function produto(c, im, x, y, w, h, sombra = true){
+    if (!im) return; const { w: iw, h: ih } = dim(im), k = Math.min(w / iw, h / ih), dw = iw * k, dh = ih * k, dx = x + (w - dw) / 2, dy = y + h - dh;
+    if (sombra){ c.save(); c.fillStyle = "rgba(0,0,0,.22)"; c.filter = "blur(14px)"; c.beginPath(); c.ellipse(dx + dw / 2, dy + dh - 4, dw * .42, 14, 0, 0, Math.PI * 2); c.fill(); c.restore(); }
+    c.save(); c.shadowColor = "rgba(0,0,0,.18)"; c.shadowBlur = 24; c.shadowOffsetY = 10; c.drawImage(im, dx, dy, dw, dh); c.restore();
+  }
+  const fundoVermelho = (c, W, H) => { const g = c.createRadialGradient(W * .3, H * .25, 40, W * .5, H * .5, Math.max(W, H) * .8); g.addColorStop(0, "#EE2A30"); g.addColorStop(.55, RED); g.addColorStop(1, "#8E0B10"); c.fillStyle = g; c.fillRect(0, 0, W, H);
+    c.save(); c.globalAlpha = .07; c.fillStyle = "#fff"; [[.85, .12, 260], [.1, .78, 320], [.6, .95, 220]].forEach(([a, b, r]) => { c.beginPath(); c.arc(W * a, H * b, r, 0, Math.PI * 2); c.fill(); }); c.restore(); };
+  const logoEm = (c, logo, x, y, h) => { if (!logo) return 0; const { w, h: lh } = dim(logo), lw = h * w / lh; c.drawImage(logo, x, y, lw, h); return lw; };
+  /* selo amarelo estourado (% OFF) */
+  function selo(c, cx, cy, r, l1, l2, rot = -.18){
+    c.save(); c.translate(cx, cy); c.rotate(rot); c.beginPath(); const n = 18; for (let i = 0; i < n * 2; i++){ const a = i * Math.PI / n, rr2 = i % 2 ? r * .86 : r; c.lineTo(Math.cos(a) * rr2, Math.sin(a) * rr2); } c.closePath();
+    c.fillStyle = YEL; c.shadowColor = "rgba(0,0,0,.25)"; c.shadowBlur = 18; c.shadowOffsetY = 6; c.fill(); c.shadowColor = "transparent";
+    c.fillStyle = DRED; c.textAlign = "center"; c.font = F(900, r * .52); c.fillText(l1, 0, r * .12); c.font = F(800, r * .24); c.fillText(l2, 0, r * .42); c.restore();
+  }
+  /* preço: "R$" pequeno + inteiro grande + centavos */
+  function preco(c, v, x, y, tam, cor, alinha = "left"){
+    const s = brl(v), [i, ct] = s.split(","); c.font = F(900, tam); const wi = c.measureText(i).width; c.font = F(900, tam * .42); const wc = c.measureText("," + ct).width, wr = c.measureText("R$").width + tam * .08;
+    const tot = wr + wi + wc; let x0 = alinha === "center" ? x - tot / 2 : alinha === "right" ? x - tot : x;
+    c.textAlign = "left"; c.fillStyle = cor; c.font = F(800, tam * .34); c.fillText("R$", x0, y - tam * .42); x0 += wr;
+    c.font = F(900, tam); c.fillText(i, x0, y); x0 += wi; c.font = F(900, tam * .42); c.fillText("," + ct, x0, y - tam * .42); return tot;
+  }
+  const deTxt = (c, v, x, y, tam, cor, alinha = "left") => { c.font = F(600, tam); c.textAlign = alinha; c.fillStyle = cor; const s = "De R$ " + brl(v), w = c.measureText(s).width; c.fillText(s, x, y); const x0 = alinha === "center" ? x - w / 2 : alinha === "right" ? x - w : x; c.fillRect(x0, y - tam * .35, w, Math.max(2, tam * .08)); };
+  const pct = it => it.de && it.de > it.p ? Math.round((1 - it.p / it.de) * 100) : 0;
+  function rodapeIG(c, W, H, d, h = 92){
+    c.fillStyle = YEL; c.fillRect(0, H - h, W, h);
+    c.fillStyle = DRED; c.textAlign = "left"; c.font = F(700, 30);
+    const ig = "@" + String(d.ig || "farmacia_maispopular").replace(/^@/, ""), fone = d.fone || "";
+    // ícone do Instagram (desenho simples)
+    const ix = 56, iy = H - h / 2 - 20; c.lineWidth = 4.5; c.strokeStyle = DRED; rr(c, ix, iy, 40, 40, 12); c.stroke(); c.beginPath(); c.arc(ix + 20, iy + 20, 9.5, 0, Math.PI * 2); c.stroke(); c.beginPath(); c.arc(ix + 31, iy + 9, 2.8, 0, Math.PI * 2); c.fill();
+    c.fillText(ig, ix + 56, H - h / 2 + 11);
+    if (fone){ c.textAlign = "right"; c.font = F(700, 30); c.fillText("WhatsApp " + fone, W - 56, H - h / 2 + 11); }
+  }
+  const avisos = (c, W, y, d, cor) => { c.textAlign = "center"; c.fillStyle = cor; c.font = F(400, 22);
+    const t = [d.validade ? `Oferta válida até ${d.validade} ou enquanto durarem os estoques.` : "Ofertas válidas enquanto durarem os estoques.", d.remedio ? "Se persistirem os sintomas, o médico deverá ser consultado." : ""].filter(Boolean);
+    t.forEach((s, i) => c.fillText(s, W / 2, y + i * 30)); };
+
+  /* 1 · DESTAQUE (feed 1080×1350): 1 produto grande, selo % OFF, cartão de preço branco */
+  function destaque(d){
+    const W = 1080, H = 1350, cv = document.createElement("canvas"); cv.width = W; cv.height = H; const c = cv.getContext("2d"), it = d.itens[0];
+    fundoVermelho(c, W, H); logoEm(c, d.logo, 56, 52, 92);
+    c.textAlign = "left"; c.fillStyle = "#fff"; c.font = F(800, 70); const tt = quebra(c, d.titulo || "Oferta imperdível!", 560, 2);
+    tt.forEach((l, i) => c.fillText(l, 56, 250 + i * 80));
+    c.font = F(300, 30); c.fillStyle = "rgba(255,255,255,.92)"; c.fillText(d.selo || "Só na Farmácia Mais Popular", 58, 250 + tt.length * 80 + 6);
+    // palco amarelo do produto
+    c.fillStyle = YEL; c.beginPath(); c.arc(W * .7, 760, 330, 0, Math.PI * 2); c.fill();
+    c.fillStyle = "rgba(255,255,255,.35)"; c.beginPath(); c.arc(W * .7, 760, 250, 0, Math.PI * 2); c.fill();
+    produto(c, it.img, 470, 440, 520, 600);
+    const p = pct(it); if (p) selo(c, 920, 330, 118, `-${p}%`, "OFF");
+    // cartão branco do preço
+    const cy = 1000; c.save(); c.shadowColor = "rgba(0,0,0,.25)"; c.shadowBlur = 30; c.shadowOffsetY = 10; c.fillStyle = "#fff"; rr(c, 56, cy, 520, 200, 30); c.fill(); c.restore();
+    c.fillStyle = INK; c.textAlign = "left"; c.font = F(700, 30); const nm = quebra(c, titulo(it.d), 460, 2); nm.forEach((l, i) => c.fillText(l, 86, cy + 52 + i * 36));
+    if (it.de && it.de > it.p) deTxt(c, it.de, 86, cy + 52 + nm.length * 36 + 4, 24, "#8A817A");
+    preco(c, it.p, 546, cy + 178, 92, RED, "right");
+    rodapeIG(c, W, H, d); avisos(c, W, H - 112, d, "rgba(255,255,255,.85)");
+    return cv;
+  }
+  /* 2 · OFERTAS DA SEMANA (feed 1080×1350): tabloide com até 6 produtos */
+  function semana(d){
+    const W = 1080, H = 1350, cv = document.createElement("canvas"); cv.width = W; cv.height = H; const c = cv.getContext("2d"), I = d.itens.slice(0, 6), n = I.length;
+    c.fillStyle = CREAM; c.fillRect(0, 0, W, H);
+    fundoVermelho(c, W, 330); c.fillStyle = CREAM; c.beginPath(); c.moveTo(0, 300); c.quadraticCurveTo(W / 2, 360, W, 300); c.lineTo(W, 340); c.lineTo(0, 340); c.fill();
+    logoEm(c, d.logo, 56, 44, 78);
+    c.textAlign = "right"; c.fillStyle = "#fff"; c.font = F(900, 92); c.fillText("OFERTAS", W - 56, 150); c.fillStyle = YEL; c.font = F(900, 74); c.fillText(String(d.titulo || "DA SEMANA").toUpperCase(), W - 56, 230);
+    c.font = F(300, 26); c.fillStyle = "#fff"; c.fillText(d.selo || "Aproveite enquanto durarem os estoques", W - 58, 278);
+    const cols = n <= 2 ? n : n <= 4 ? 2 : 3, rows = Math.ceil(n / cols), gx = 56, gy = 360, gw = W - 2 * gx, gh = H - gy - 170, gap = 22;
+    const cw = (gw - gap * (cols - 1)) / cols, ch = (gh - gap * (rows - 1)) / rows;
+    I.forEach((it, k) => { const x = gx + (k % cols) * (cw + gap), y = gy + Math.floor(k / cols) * (ch + gap);
+      c.save(); c.shadowColor = "rgba(80,20,10,.12)"; c.shadowBlur = 18; c.shadowOffsetY = 6; c.fillStyle = "#fff"; rr(c, x, y, cw, ch, 26); c.fill(); c.restore();
+      const bw = cols === 3 ? 172 : 230, bh = cols === 3 ? 62 : 78, lh = cols === 3 ? 25 : 30, nmY = y + ch - bh - 30 - lh;
+      produto(c, it.img, x + 20, y + 22, cw - 40, nmY - lh - y - 36, false);
+      c.fillStyle = INK; c.textAlign = "left"; c.font = F(600, cols === 3 ? 21 : 26); quebra(c, titulo(it.d), cw - 40, 2).forEach((l, i) => c.fillText(l, x + 20, nmY + i * lh)); c.fillStyle = RED; rr(c, x + cw - bw - 14, y + ch - bh - 14, bw, bh, bh / 2); c.fill();
+      preco(c, it.p, x + cw - 14 - bw / 2, y + ch - 14 - bh * .26, cols === 3 ? 40 : 52, "#fff", "center");
+      const p = pct(it); if (p) selo(c, x + cw - 50, y + 52, cols === 3 ? 44 : 56, `-${p}%`, "OFF"); });
+    rodapeIG(c, W, H, d); avisos(c, W, H - 116, d, "#8A817A");
+    return cv;
+  }
+  /* 3 · DUPLA (feed quadrado 1080×1080): coluna vermelha com preço, produto no branco */
+  function dupla(d){
+    const W = 1080, H = 1080, cv = document.createElement("canvas"); cv.width = W; cv.height = H; const c = cv.getContext("2d"), it = d.itens[0];
+    c.fillStyle = YEL; c.fillRect(0, 0, W, H);
+    c.fillStyle = "#fff"; rr(c, 470, 190, 560, 700, 60); c.fill();
+    c.fillStyle = DRED; rr(c, -40, 360, 560, 470, 40); c.fill();
+    c.textAlign = "left"; c.fillStyle = DRED; c.font = F(900, 66); const tt = quebra(c, (d.titulo || "ofertas para você se cuidar").toLowerCase(), 400, 3); tt.forEach((l, i) => c.fillText(l, 56, 110 + i * 70));
+    logoEm(c, d.logo, 680, 70, 84);
+    produto(c, it.img, 520, 250, 460, 560);
+    c.fillStyle = "#fff"; c.font = F(700, 32); const nm = quebra(c, titulo(it.d).toUpperCase(), 400, 3); nm.forEach((l, i) => c.fillText(l, 56, 430 + i * 40));
+    let y = 430 + nm.length * 40 + 30; if (it.de && it.de > it.p){ deTxt(c, it.de, 56, y, 28, "rgba(255,255,255,.8)"); y += 20; }
+    c.fillStyle = "#fff"; c.font = F(800, 30); c.fillText("POR", 56, y + 110); preco(c, it.p, 132, y + 140, 118, YEL);
+    const p = pct(it); if (p) selo(c, 990, 230, 82, `-${p}%`, "OFF", .2);
+    c.fillStyle = DRED; rr(c, 56, 930, 380, 64, 32); c.fill(); c.fillStyle = "#fff"; c.font = F(700, 24); c.textAlign = "center"; c.fillText("@" + String(d.ig || "farmacia_maispopular").replace(/^@/, ""), 246, 972);
+    c.textAlign = "right"; c.fillStyle = DRED; c.font = F(400, 18); [d.validade ? `Válido até ${d.validade} ou enquanto durarem os estoques.` : "Enquanto durarem os estoques.", d.remedio ? "Se persistirem os sintomas, o médico deverá ser consultado." : "Imagens ilustrativas."].forEach((s, i) => c.fillText(s, W - 56, 950 + i * 28));
+    return cv;
+  }
+  /* 4 · STORY (1080×1920): até 3 produtos, cada um com seu preço */
+  function story(d){
+    const W = 1080, H = 1920, cv = document.createElement("canvas"); cv.width = W; cv.height = H; const c = cv.getContext("2d"), I = d.itens.slice(0, 3), n = I.length;
+    fundoVermelho(c, W, H); if (d.logo){ const { w, h } = dim(d.logo); logoEm(c, d.logo, (W - 110 * w / h) / 2, 100, 110); }
+    c.textAlign = "center"; c.fillStyle = "#fff"; c.font = F(900, 96); const tt = quebra(c, String(d.titulo || "Preço baixo é aqui!").toUpperCase(), 940, 2); tt.forEach((l, i) => c.fillText(l, W / 2, 330 + i * 104));
+    let y = 330 + tt.length * 104; c.fillStyle = YEL; c.font = F(800, 40); const sw = c.measureText(d.selo || "OFERTAS DA SEMANA").width + 70; rr(c, (W - sw) / 2, y - 22, sw, 70, 35); c.fill(); c.fillStyle = DRED; c.fillText(d.selo || "OFERTAS DA SEMANA", W / 2, y + 27);
+    const top = y + 100, area = H - top - 230;
+    if (n === 1){ const it = I[0]; c.fillStyle = YEL; c.beginPath(); c.arc(W / 2, top + area * .45, 380, 0, Math.PI * 2); c.fill(); produto(c, it.img, 190, top, 700, area - 250);
+      c.save(); c.shadowColor = "rgba(0,0,0,.25)"; c.shadowBlur = 30; c.fillStyle = "#fff"; rr(c, 130, top + area - 230, 820, 230, 36); c.fill(); c.restore();
+      c.fillStyle = INK; c.font = F(700, 38); c.textAlign = "center"; quebra(c, titulo(it.d), 740, 1).forEach(l => c.fillText(l, W / 2, top + area - 170)); if (it.de && it.de > it.p) deTxt(c, it.de, W / 2, top + area - 120, 30, "#8A817A", "center");
+      preco(c, it.p, W / 2, top + area - 30, 100, RED, "center"); const p = pct(it); if (p) selo(c, 880, top + 80, 120, `-${p}%`, "OFF"); }
+    else { const rh = area / n; I.forEach((it, k) => { const y0 = top + k * rh, esq = k % 2 === 0;
+      c.save(); c.shadowColor = "rgba(0,0,0,.2)"; c.shadowBlur = 24; c.fillStyle = "#fff"; rr(c, 70, y0 + 10, W - 140, rh - 30, 40); c.fill(); c.restore();
+      c.fillStyle = YEL; c.beginPath(); c.arc(esq ? 300 : W - 300, y0 + rh / 2, rh * .36, 0, Math.PI * 2); c.fill();
+      produto(c, it.img, esq ? 110 : W - 490, y0 + 40, 380, rh - 90, false);
+      const tx = esq ? 540 : 110; c.textAlign = "left"; c.fillStyle = INK; c.font = F(700, 36); const nm = quebra(c, titulo(it.d), 420, 2); nm.forEach((l, i) => c.fillText(l, tx, y0 + 84 + i * 44));
+      if (it.de && it.de > it.p) deTxt(c, it.de, tx, y0 + 84 + nm.length * 44 + 4, 28, "#8A817A");
+      preco(c, it.p, tx, y0 + rh - 56, 88, RED); const p = pct(it); if (p) selo(c, esq ? 140 : W - 140, y0 + 70, 62, `-${p}%`, "OFF"); }); }
+    rodapeIG(c, W, H, d, 120); avisos(c, W, H - 160, d, "rgba(255,255,255,.88)");
+    return cv;
+  }
+  const TPL = { destaque: { t: "Destaque", sub: "1 produto · feed", max: 1, fn: destaque }, semana: { t: "Ofertas da semana", sub: "até 6 · feed", max: 6, fn: semana },
+    dupla: { t: "Vinho e amarelo", sub: "1 produto · quadrado", max: 1, fn: dupla }, story: { t: "Story", sub: "até 3 · vertical", max: 3, fn: story } };
+  return { TPL, recorta, desenha: (k, d) => TPL[k].fn(d), brl };
+})();
+
+/* ===== POST PARA REDES SOCIAIS (Cesta → arte pronta para Instagram/WhatsApp) =====
+   Medicamentos ficam de fora (propaganda proibida). O WhatsApp é o da loja do colaborador.
+   Fotos: banco da farmácia (Supabase Storage) → Cosmos pelo código de barras → busca na internet → câmera. */
+ICO.post = '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1"/>';
+const POST_FONE = { "Valença": "(89) 9 9939-7352", "Novo Oriente": "(89) 9 9983-8238", "Inhuma": "(89) 9 9983-8265", "Ipiranga": "(89) 9 9983-8266", "Pimenteiras": "(89) 9 9983-8236", "Elesbão Veloso": "(86) 9 9968-6373" };
+const POST_IG = "farmacia_maispopular";
+const POST_FN = SUPA_URL + "/functions/v1/img-produto", POST_PUB = SUPA_URL + "/storage/v1/object/public/produtos/";
+/* laboratórios que só (ou quase só) vendem medicamento */
+const POST_LAB_MED = new Set(["NOVA QUIMICA","TORRENT MEDICAMENTOS","SANDOZ DO BRASIL","MEDLEY","PHARLAB","APSEN","BIOLAB","NEO QUIMICA","PRATI-DONADUZZI","LIBBS","BIOSINTETICA","GERMED","MOMENTA","NOVARTIS","LEGRAND","SIGMA PHARMA","MEDQUIMICA","MERCK","TEUTO","SUPERA","MULTILAB","EUROFARMA","EMS","GEOLAB","MARJAN","BRK LABORATORIOS EIRELI","ACHE","MYRALIS","ALTHAIA","UNIAO QUIMIC","GLOBO","ASPEN","SANOFI","ABBOTT","AVENTIS","HYPERMARCAS","FARMOQUIMICA","CRISTALIA","KRESS","NATULAB","AIRELA","BAYER","DOVALE","ARESE PHARMA","CATARINENSE","GLAXOSMITHKLINE","FQM","GENOM","CIMED"]);
+const POST_RX_MED = /(\d[\d.,]*\s?(MG|MCG|UI)\b|\b(CPRS?|COMP|CAPS|CPS|DRG|GOTAS|XPE|XAROPE|SUSP|SUSPENSAO|AMP|INJ|ENV|POMADA|POM|COLIRIO|SOL ORAL|COMPRIMIDOS?|CAPSULAS?|EFERV|SUPOS|OVULOS?|INAL|ADESIVOS)\b)/i;
+function postEhMed(x){
+  const it = (DB.items && DB.items[x.k]) || {}, d = (it.d || (x.snap && x.snap.d) || "");
+  return POST_RX_MED.test(d) || POST_LAB_MED.has(String(it.f || "").toUpperCase().trim());
+}
+const POST_TIT = { destaque: "Oferta imperdível!", semana: "da semana", dupla: "ofertas para você se cuidar", story: "Preço baixo é aqui!" };
+const POST_SELO = { destaque: "Só na Farmácia Mais Popular", semana: "Aproveite enquanto durarem os estoques", dupla: "", story: "OFERTAS DA SEMANA" };
+const POST_FOTO = {};     // k → {img, origem, salva, prev}
+let POST = null, postT = 0;
+const postFone = () => POST_FONE[SESSION && SESSION.loja] || POST_FONE["Valença"];
+const postLojaTxt = () => POST_FONE[SESSION && SESSION.loja] ? SESSION.loja : "Valença";
+const postValDef = () => { const d = new Date(Date.now() + 6 * 864e5), z = n => String(n).padStart(2, "0"); return `${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()}`; };
+
+document.head.insertAdjacentHTML("beforeend", `<style>
+  .po-tpls{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0 4px}
+  .po-tpl{border:0;border-radius:16px;padding:8px 6px 9px;background:var(--bg);color:var(--ink);font-family:inherit;cursor:pointer;text-align:center;min-width:0}
+  .po-tpl.on{box-shadow:0 0 0 2.5px var(--red) inset;background:color-mix(in srgb,var(--red) 7%,var(--card))}
+  .po-tpl i{display:block;margin:0 auto 6px;border-radius:6px;background:var(--red);position:relative;overflow:hidden}
+  .po-tpl i::after{content:"";position:absolute;background:var(--yellow);border-radius:50%}
+  .po-tpl[data-t=destaque] i{width:30px;height:38px}.po-tpl[data-t=destaque] i::after{width:22px;height:22px;right:-4px;top:12px}
+  .po-tpl[data-t=semana] i{width:30px;height:38px;background:linear-gradient(var(--red) 0 30%,#fff 30%)}.po-tpl[data-t=semana] i::after{width:7px;height:7px;left:5px;top:18px;box-shadow:12px 0 var(--yellow),0 10px var(--yellow),12px 10px var(--yellow)}
+  .po-tpl[data-t=dupla] i{width:36px;height:36px;background:linear-gradient(90deg,var(--red-dark) 0 50%,var(--yellow) 50%)}.po-tpl[data-t=dupla] i::after{width:14px;height:14px;right:3px;top:11px;background:#fff;border-radius:4px}
+  .po-tpl[data-t=story] i{width:22px;height:38px}.po-tpl[data-t=story] i::after{width:14px;height:6px;left:4px;top:12px;border-radius:2px;background:#fff;box-shadow:0 9px #fff,0 18px #fff}
+  .po-tpl b{display:block;font-size:12px;line-height:1.2}
+  .po-tpl small{display:block;font-size:10.5px;color:var(--muted);margin-top:2px}
+  .po-aviso{margin:12px 0 0;padding:10px 12px;border-radius:14px;background:var(--yellow-soft);color:#7A5600;font-size:13px;font-weight:600}
+  body.escuro .po-aviso{background:#3a2f0b;color:#FFD866}
+  body.escuro .po-th,body.escuro .po-cand{background:#fff}
+  .po-sec{display:flex;justify-content:space-between;align-items:baseline;font-weight:800;font-size:14px;margin:18px 0 8px}
+  .po-sec small{font-weight:700;color:var(--muted);font-size:12px}
+  .po-it{display:flex;align-items:center;gap:10px;padding:8px;border-radius:16px;background:var(--bg);margin-bottom:8px;cursor:pointer;opacity:.62;transition:opacity .15s}
+  .po-it.on{opacity:1;box-shadow:0 0 0 2px var(--red) inset}
+  .po-th{flex:0 0 auto;width:60px;height:60px;border-radius:12px;border:0;background:#fff;padding:4px;display:grid;place-items:center;cursor:pointer;position:relative;font-family:inherit;box-sizing:border-box;min-width:0}
+  .po-th img{width:auto!important;height:auto!important;max-width:52px!important;max-height:52px!important;object-fit:contain;display:block}
+  .po-th em{font-style:normal;font-size:10px;font-weight:700;color:#8A817A;line-height:1.1}
+  .po-th .ld{width:18px;height:18px;border-radius:50%;border:2.5px solid #ddd;border-top-color:var(--red);animation:poGira .8s linear infinite}
+  .po-th s{position:absolute;right:-4px;bottom:-4px;z-index:1;width:22px;height:22px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;text-decoration:none}
+  .po-th s svg{width:12px;height:12px}
+  @keyframes poGira{to{transform:rotate(360deg)}}
+  .po-it .g{flex:1;min-width:0}
+  .po-it .g b{display:block;font-size:13.5px;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .po-it .g small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+  .po-it .g small b{display:inline;color:var(--red);font-size:12.5px}
+  .po-ck{flex:0 0 auto;width:26px;height:26px;border-radius:50%;border:2px solid var(--muted);display:grid;place-items:center;color:transparent}
+  .po-it.on .po-ck{background:var(--red);border-color:var(--red);color:#fff}
+  .po-ck svg{width:14px;height:14px}
+  .po-f{display:block;margin-bottom:8px}
+  .po-f span{display:block;font-size:12px;font-weight:700;color:var(--muted);margin:0 0 4px 4px}
+  .po-f input{width:100%;box-sizing:border-box;border:0;border-radius:14px;padding:12px 14px;background:var(--bg);color:var(--ink);font:600 15px inherit;font-family:inherit}
+  .po-prev{margin:16px 0 6px;border-radius:18px;overflow:hidden;background:var(--bg);display:grid;place-items:center;min-height:120px}
+  .po-prev img{width:100%;display:block}
+  .po-info{font-size:12px;color:var(--muted);text-align:center;margin-bottom:6px}
+  .po-cands{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0 6px}
+  .po-cand{border:0;border-radius:14px;background:#fff;aspect-ratio:1;padding:8px;min-width:0;width:100%;box-sizing:border-box;overflow:hidden;cursor:pointer;position:relative;display:grid;place-items:center;box-shadow:0 0 0 1px rgba(0,0,0,.08) inset;font-family:inherit}
+  .po-cand img{width:auto!important;height:auto!important;max-width:100%!important;max-height:100%!important;object-fit:contain;display:block}
+  .po-cand.on{box-shadow:0 0 0 3px var(--red) inset}
+  .po-cand u{position:absolute;left:6px;top:6px;text-decoration:none;font-size:9.5px;font-weight:800;background:var(--yellow);color:var(--red-dark);padding:2px 6px;border-radius:999px}
+  .po-cam{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .po-cam label{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:16px;padding:13px;background:var(--bg);font-weight:800;font-size:14px;cursor:pointer}
+  .po-cam svg{width:20px;height:20px}
+  .po-nota{font-size:12px;color:var(--muted);margin-top:8px;text-align:center}
+</style>`);
+
+const postSvg = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const POST_I = { ok: '<path d="M5 12l5 5 9-10"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', gal: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>', troca: '<path d="M4 9h13l-3-3M20 15H7l3 3"/>' };
+function postImg(url, cors){
+  return new Promise((ok, err) => { const im = new Image(); if (cors) im.crossOrigin = "anonymous"; im.onload = () => ok(im); im.onerror = () => err(new Error("SEM_FOTO")); im.src = url; });
+}
+async function postImgBlob(url){
+  const r = await fetch(url); if (!r.ok) throw new Error("SEM_FOTO");
+  const b = await r.blob(), u = URL.createObjectURL(b); try{ return await postImg(u); } finally { setTimeout(() => URL.revokeObjectURL(u), 3000); }
+}
+/* reduz e recorta o fundo branco */
+function postPrepara(im, max = 900){
+  const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height, k = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+  return ART.recorta(c);
+}
+function postMini(img){
+  if (!img) return ""; const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, k = 112 / Math.max(w, h);
+  const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); return c.toDataURL("image/png");
+}
+function postLista(){
+  const it = [], meds = [];
+  CESTA.forEach(x => { if (postEhMed(x)) { meds.push(x); return; } const pr = precosCesta(x); if (pr.un == null) return;
+    it.push({ k: x.k, c: x.avulso ? "" : String((x.snap && x.snap.c) || (DB.items[x.k] || {}).c || "").replace(/\D/g, ""), d: pr.d, p: pr.un, de: pr.de != null && pr.de > pr.un ? pr.de : null }); });
+  return { it, meds };
+}
+const postMax = () => ART.TPL[POST.tpl].max;
+function postAbre(){
+  if (!CESTA.length){ toast("A cesta está vazia."); return; }
+  const { it, meds } = postLista();
+  if (!it.length){ toast("Na cesta só há medicamentos — eles não podem ser anunciados nas redes sociais."); return; }
+  const tpl = it.length === 1 ? "destaque" : it.length <= 3 ? "story" : "semana";
+  POST = { it, meds: meds.length, tpl, sel: it.slice(0, ART.TPL[tpl].max).map(x => x.k), titulo: null, selo: null, validade: postValDef(), canvas: null };
+  const ov = folha(`<span class="tag y">📣 Post para redes sociais</span>
+    <div class="po-tpls">${Object.entries(ART.TPL).map(([k, t]) => `<button class="po-tpl" data-t="${k}"><i></i><b>${t.t}</b><small>${t.sub}</small></button>`).join("")}</div>
+    ${meds.length ? `<div class="po-aviso">💊 ${meds.length === 1 ? "1 medicamento ficou" : meds.length + " medicamentos ficaram"} de fora — medicamento não pode ser anunciado.</div>` : ""}
+    <div class="po-sec">Produtos <small id="poCont"></small></div><div id="poLista"></div>
+    <div class="po-sec">Textos</div>
+    <label class="po-f"><span>Título</span><input id="poTit" maxlength="40"></label>
+    <label class="po-f" id="poSeloF"><span>Frase de apoio</span><input id="poSelo" maxlength="45"></label>
+    <label class="po-f"><span>Oferta válida até</span><input id="poVal" maxlength="10" inputmode="numeric"></label>
+    <div class="po-prev"><img id="poImg" alt="Prévia do post"></div>
+    <div class="po-info">WhatsApp da loja ${esc(postLojaTxt())}: ${postFone()} · @${POST_IG}</div>
+    <div class="row" style="margin-top:10px"><button class="bigbtn btn-red" id="poShare">${postSvg('<path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 6l-4-4-4 4M12 2v13"/>')}Compartilhar post</button></div>
+    ${appNativo() ? "" : `<div class="row"><button class="bigbtn btn-ghost" id="poBaixa" style="font-size:15px">Baixar imagem</button></div>`}
+    <div class="row"><button class="bigbtn btn-ghost" id="poFecha" style="font-size:14px;border:0;color:var(--muted)">Fechar</button></div>`, ov => {
+    ov.classList.add("po-ov");
+    ov.querySelectorAll(".po-tpl").forEach(b => b.onclick = () => { POST.tpl = b.dataset.t; const m = postMax(); if (POST.sel.length > m) POST.sel = POST.sel.slice(0, m); if (!POST.sel.length) POST.sel = [POST.it[0].k]; postTela(); });
+    const lig = (id, campo) => { const e = ov.querySelector(id); e.oninput = () => { POST[campo] = e.value; postDesenha(); }; };
+    lig("#poTit", "titulo"); lig("#poSelo", "selo");
+    const v = ov.querySelector("#poVal"); v.value = POST.validade;
+    v.oninput = () => { let d = v.value.replace(/\D/g, "").slice(0, 8); if (d.length > 4) d = d.slice(0, 2) + "/" + d.slice(2, 4) + "/" + d.slice(4); else if (d.length > 2) d = d.slice(0, 2) + "/" + d.slice(2); v.value = d; POST.validade = d; postDesenha(); };
+    ov.querySelector("#poFecha").onclick = () => ov.remove();
+    ov.querySelector("#poShare").onclick = () => postEntrega(true);
+    const bx = ov.querySelector("#poBaixa"); if (bx) bx.onclick = () => postEntrega(false);
+  });
+  POST.ov = ov; postTela(); postFotos();
+}
+function postTela(){
+  const ov = POST.ov; if (!ov || !ov.isConnected) return;
+  ov.querySelectorAll(".po-tpl").forEach(b => b.classList.toggle("on", b.dataset.t === POST.tpl));
+  const m = postMax(); ov.querySelector("#poCont").textContent = m === 1 ? "escolha 1" : `${POST.sel.length} de até ${m}`;
+  ov.querySelector("#poTit").value = POST.titulo ?? POST_TIT[POST.tpl];
+  ov.querySelector("#poSelo").value = POST.selo ?? POST_SELO[POST.tpl];
+  ov.querySelector("#poSeloF").style.display = POST.tpl === "dupla" ? "none" : "";
+  ov.querySelector("#poLista").innerHTML = POST.it.map(x => { const f = POST_FOTO[x.k], on = POST.sel.includes(x.k);
+    const th = f === undefined ? '<span class="ld"></span>' : f && f.img ? `<img src="${f.prev}" alt="">` : "<em>sem<br>foto</em>";
+    return `<div class="po-it ${on ? "on" : ""}" data-k="${esc(x.k)}"><button class="po-th" data-foto="${esc(x.k)}" aria-label="Trocar foto">${th}<s>${postSvg(POST_I.troca)}</s></button>
+      <div class="g"><b>${esc(titCase(x.d))}</b><small>${x.de ? `<s>${fmt(x.de)}</s> ` : ""}<b>${fmt(x.p)}</b></small></div><span class="po-ck">${postSvg(POST_I.ok)}</span></div>`; }).join("");
+  ov.querySelectorAll(".po-it").forEach(el => el.onclick = e => { if (e.target.closest("[data-foto]")) return; const k = el.dataset.k, m = postMax();
+    if (POST.sel.includes(k)){ if (POST.sel.length > 1) POST.sel = POST.sel.filter(z => z !== k); }
+    else if (m === 1) POST.sel = [k];
+    else if (POST.sel.length >= m){ toast(`Este modelo aceita até ${m} produtos.`); return; }
+    else POST.sel.push(k);
+    postTela(); });
+  ov.querySelectorAll("[data-foto]").forEach(b => b.onclick = () => postEscolheFoto(b.dataset.foto));
+  postDesenha();
+}
+const titCase = t => String(t || "").toLowerCase().replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase());
+/* fotos: banco da farmácia → Cosmos */
+async function postFotos(){
+  const falta = POST.it.filter(x => POST_FOTO[x.k] === undefined);
+  if (!falta.length) return;
+  let vers = {}; const cods = falta.map(x => x.c).filter(Boolean);
+  if (cods.length) try{ vers = await rpc("img_listar", { p_token: SESSION.token, p_codigos: cods }) || {}; }catch(e){}
+  await Promise.all(falta.map(async x => {
+    let f = null;
+    if (x.c && vers[x.c]) try{ const im = await postImg(POST_PUB + x.c + ".png?v=" + vers[x.c], true); f = { img: im, origem: "banco", salva: true, versao: vers[x.c] }; }catch(e){}
+    if (!f && x.c) try{ const im = postPrepara(await postImgBlob(`${POST_FN}?t=${encodeURIComponent(SESSION.token)}&ean=${x.c}`)); f = { img: im, origem: "cosmos", salva: false }; }catch(e){}
+    if (f) f.prev = postMini(f.img);
+    POST_FOTO[x.k] = f; if (POST && POST.ov && POST.ov.isConnected) postTela();
+  }));
+}
+function postDados(){
+  const by = Object.fromEntries(POST.it.map(x => [x.k, x]));
+  return { logo: document.querySelector("header .logoimg"), ig: POST_IG, fone: postFone(), validade: /^\d\d\/\d\d\/\d{4}$/.test(POST.validade) ? POST.validade : "",
+    titulo: (POST.titulo ?? POST_TIT[POST.tpl]).trim() || POST_TIT[POST.tpl], selo: (POST.selo ?? POST_SELO[POST.tpl]).trim(),
+    itens: POST.sel.map(k => by[k]).filter(Boolean).map(x => ({ d: x.d, p: x.p, de: x.de, img: POST_FOTO[x.k] && POST_FOTO[x.k].img })) };
+}
+function postDesenha(){
+  clearTimeout(postT); postT = setTimeout(async () => {
+    if (!POST || !POST.ov || !POST.ov.isConnected) return;
+    try{ await document.fonts.ready; }catch(e){}
+    POST.canvas = ART.desenha(POST.tpl, postDados());
+    const img = POST.ov.querySelector("#poImg"); if (img) img.src = POST.canvas.toDataURL("image/jpeg", .86);
+  }, 120);
+}
+/* escolher a foto de um produto */
+async function postEscolheFoto(k){
+  const x = POST.it.find(z => z.k === k); if (!x) return;
+  const atual = POST_FOTO[k];
+  const ov = folha(`<span class="tag y">📷 Foto do produto</span>
+    <div style="font-weight:800;margin-top:12px;font-size:15px;line-height:1.3">${esc(titCase(x.d))}</div>
+    <div class="po-cands" id="pfC"><div class="po-nota" style="grid-column:1/-1">Procurando fotos…</div></div>
+    <div class="po-cam"><label>${postSvg(POST_I.cam)}Tirar foto<input type="file" accept="image/*" capture="environment" hidden id="pfCam"></label><label>${postSvg(POST_I.gal)}Da galeria<input type="file" accept="image/*" hidden id="pfGal"></label></div>
+    <div class="po-nota" id="pfNota">A foto escolhida fica salva para todas as lojas quando o post for compartilhado.</div>
+    <div class="row"><button class="bigbtn btn-ghost" id="pfFecha" style="font-size:14px;border:0;color:var(--muted)">Voltar</button></div>`);
+  ov.querySelector("#pfFecha").onclick = () => ov.remove();
+  const usa = (img, origem) => { POST_FOTO[k] = { img, origem, salva: false, prev: postMini(img) }; if (!POST.sel.includes(k)){ if (postMax() === 1) POST.sel = [k]; else if (POST.sel.length < postMax()) POST.sel.push(k); } ov.remove(); postTela(); };
+  const arquivo = async inp => { const f = inp.files && inp.files[0]; if (!f) return; try{ const u = URL.createObjectURL(f), im = await postImg(u); URL.revokeObjectURL(u); usa(postPrepara(im, 1100), "foto"); }catch(e){ toast("Não consegui abrir essa foto."); } };
+  ov.querySelector("#pfCam").onchange = e => arquivo(e.target); ov.querySelector("#pfGal").onchange = e => arquivo(e.target);
+  const C = []; if (atual && atual.img) C.push({ prev: atual.prev, rot: "atual", img: atual.img, origem: atual.origem, on: true });
+  if (x.c && !(atual && atual.origem === "cosmos")) try{ const im = postPrepara(await postImgBlob(`${POST_FN}?t=${encodeURIComponent(SESSION.token)}&ean=${x.c}`)); C.push({ prev: postMini(im), rot: "código", img: im, origem: "cosmos" }); }catch(e){}
+  let busca = null; try{ const r = await fetch(`${POST_FN}?t=${encodeURIComponent(SESSION.token)}&q=${encodeURIComponent(x.d)}`); busca = await r.json(); }catch(e){}
+  if (busca && busca.itens) busca.itens.forEach(b => C.push({ prev: b.thumb, rot: "", url: b.url, thumb: b.thumb, origem: "busca" }));
+  const box = ov.querySelector("#pfC"); if (!box) return;
+  box.innerHTML = C.length ? C.map((c, i) => `<button class="po-cand ${c.on ? "on" : ""}" data-i="${i}"><img src="${esc(c.prev)}" alt="" loading="lazy" referrerpolicy="no-referrer">${c.rot ? `<u>${c.rot}</u>` : ""}</button>`).join("")
+    : `<div class="po-nota" style="grid-column:1/-1">Não achei foto deste produto na internet. Tire uma foto dele com o fundo branco.</div>`;
+  if (busca && busca.semChave) ov.querySelector("#pfNota").textContent = "A busca de fotos na internet ainda não foi ativada — por enquanto, use o código de barras ou tire uma foto.";
+  box.querySelectorAll("[data-i]").forEach(b => b.onclick = async () => { const c = C[+b.dataset.i];
+    if (c.img) return usa(c.img, c.origem);
+    b.style.opacity = ".5";
+    for (const u of [c.url, c.thumb]) try{ return usa(postPrepara(await postImgBlob(`${POST_FN}?t=${encodeURIComponent(SESSION.token)}&url=${encodeURIComponent(u)}`)), "busca"); }catch(e){}
+    b.style.opacity = ""; toast("Essa imagem não pôde ser baixada. Escolha outra."); });
+}
+/* compartilhar / baixar e guardar as fotos no banco da farmácia */
+async function postEntrega(share){
+  if (!POST || !POST.canvas){ toast("Aguarde a prévia ficar pronta."); return; }
+  const blob = await new Promise(r => POST.canvas.toBlob(r, "image/png")), nome = `post-farmacia-${POST.tpl}.png`;
+  try{
+    if (share && appNativo()){
+      const b64 = await new Promise((ok, err) => { const f = new FileReader(); f.onload = () => ok(String(f.result).split(",")[1]); f.onerror = err; f.readAsDataURL(blob); });
+      const P = window.Capacitor.Plugins, w = await P.Filesystem.writeFile({ path: nome, data: b64, directory: "CACHE" });
+      await P.Share.share({ title: "Post", files: [w.uri], dialogTitle: "Postar ou enviar" });
+    } else {
+      const file = new File([blob], nome, { type: "image/png" });
+      if (share && navigator.canShare && navigator.canShare({ files: [file] })){ try{ await navigator.share({ files: [file] }); }catch(e){ if (e && e.name === "AbortError") return; throw e; } }
+      else { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); if (share) toast("Imagem baixada — é só postar."); }
+    }
+  }catch(e){ toast("Não consegui compartilhar: " + msgErro(e)); return; }
+  postGuarda();
+}
+async function postGuarda(){
+  const by = Object.fromEntries(POST.it.map(x => [x.k, x]));
+  for (const k of POST.sel){ const x = by[k], f = POST_FOTO[k]; if (!x || !x.c || !f || !f.img || f.salva) continue;
+    try{
+      const w = f.img.width, h = f.img.height, s = Math.min(1, 700 / Math.max(w, h)), c = document.createElement("canvas"); c.width = Math.round(w * s); c.height = Math.round(h * s); c.getContext("2d").drawImage(f.img, 0, 0, c.width, c.height);
+      const r = await fetch(POST_FN, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ t: SESSION.token, codigo: x.c, png: c.toDataURL("image/png"), origem: f.origem }) });
+      if (r.ok) f.salva = true;
+    }catch(e){}
+  }
+}
+/* botão na Cesta */
+(function(){
+  const ref = document.getElementById("cestaImg"); if (!ref || document.getElementById("cestaPost")) return;
+  const row = document.createElement("div"); row.className = "row";
+  row.innerHTML = `<button class="bigbtn btn-ghost" id="cestaPost" style="font-size:15px">${postSvg(ICO.post)}Criar post para redes sociais</button>`;
+  ref.closest(".row").after(row);
+  document.getElementById("cestaPost").onclick = postAbre;
+})();
+
 /* ===== NOVIDADES DO APP (tutorial das funções novas) =====
    Para anunciar uma novidade: acrescente um bloco no INÍCIO de NOVIDADES com um id novo (data).
    Cada colaborador vê o tutorial uma vez, ao abrir o app. Enquanto não vê, fica em Menu → Novidades do app; depois de visto, some até a próxima novidade. */
 const NOVIDADES = [
+  { id: "2026-12-16", itens: [
+    { e: "📣", t: "Post para redes sociais", x: "Na <b>Cesta</b>, toque em <b>Criar post para redes sociais</b>: escolha o modelo, os produtos e a foto de cada um. A arte sai pronta, com o WhatsApp da sua loja, para postar no Instagram ou mandar no WhatsApp. Medicamentos não entram.", ir: "cesta", btn: "Abrir a cesta" }
+  ] },
   { id: "2026-12-12", itens: [
     { e: "✨", t: "Visual novo: Liquid Glass", x: "O app ficou com cara de vidro, inspirado no iPhone: cartões translúcidos, botões em gel e luzes que se mexem no fundo. Funciona no tema claro e no escuro." },
     { e: "🧭", t: "Barra de atalhos", x: "Embaixo da tela agora tem uma barra flutuante com <b>Início, Consultar, Cesta, Encomendas e Menu</b>. Ela encolhe quando você rola e mostra quantos itens tem na cesta." },
