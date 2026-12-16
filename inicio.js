@@ -3252,6 +3252,61 @@ document.head.insertAdjacentHTML("beforeend", `<style>
   setInterval(marca, 1500); setTimeout(marca, 300);
 })();
 
+/* ===== MODO LEVE (celulares mais simples) =====
+   Tira o vidro (desfoque), as luzes animadas do fundo e as sombras grandes, que são o que mais pesa ao rolar.
+   "auto": liga sozinho em celular com pouca memória/processador ou quando a tela está travando. */
+ICO.leve = '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>';
+const LS_LEVE = "fmp_leve";
+const leveModo = () => { const v = lsGet(LS_LEVE); return v === "on" || v === "off" ? v : "auto"; };
+let leveTravou = false;
+const leveFraco = () => { const n = navigator, m = n.deviceMemory, c = n.hardwareConcurrency;
+  return (m && m <= 4) || (c && c <= 4) || !!(n.connection && n.connection.saveData) || matchMedia("(prefers-reduced-motion: reduce)").matches || leveTravou; };
+function aplicaLeve(){ const m = leveModo(); document.body.classList.toggle("leve", m === "on" || (m === "auto" && leveFraco())); }
+document.head.insertAdjacentHTML("beforeend", `<style>
+  body.leve #lgFundo{display:none}
+  html:has(body.leve){background:linear-gradient(180deg,#FBEDE6 0%,#F6F2EC 45%,#F4EFEA 100%) fixed}
+  html.escuro:has(body.leve){background:#060607}
+  body.leve *,body.leve *::before,body.leve *::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  body.leve.vidro :is(.cardv,.tile:not(.larga),.lista,.panel,.ex-card,.ex-home,.ex-busca,.ex-vazio,.lemb,.dcard,.cb-home,.tb-card,.pr-g,.ci,.ctotal,.cvazia,.entrega,.sel,.mt-rod,.cp-card,.cp-sum,.cp-tile){
+    background:#fff!important;border:1px solid rgba(0,0,0,.05)!important;box-shadow:0 1px 3px rgba(80,30,20,.08)!important}
+  body.leve.vidro.escuro :is(.cardv,.tile:not(.larga),.lista,.panel,.ex-card,.ex-home,.ex-busca,.ex-vazio,.lemb,.dcard,.cb-home,.tb-card,.pr-g,.ci,.ctotal,.cvazia,.entrega,.sel,.mt-rod,.cp-card,.cp-sum,.cp-tile){
+    background:#17171A!important;border-color:rgba(255,255,255,.07)!important;box-shadow:none!important}
+  body.leve.vidro :is(.rbtn,.ex-seg,.ex-modo,.chips,.mchips button){background:#fff!important;border:1px solid rgba(0,0,0,.06)!important;box-shadow:0 1px 2px rgba(0,0,0,.06)!important}
+  body.leve.vidro.escuro :is(.rbtn,.ex-seg,.ex-modo,.chips,.mchips button){background:#222226!important;border-color:rgba(255,255,255,.08)!important;box-shadow:none!important}
+  body.leve.vidro .lg-dock{background:rgba(255,255,255,.97)!important;border:1px solid rgba(0,0,0,.06)!important;box-shadow:0 4px 14px rgba(0,0,0,.12)!important}
+  body.leve.vidro.escuro .lg-dock{background:rgba(28,28,32,.97)!important;border-color:rgba(255,255,255,.08)!important;box-shadow:0 4px 14px rgba(0,0,0,.5)!important}
+  body.leve.vidro :is(.btn-red,.ex-add,.nv-prox,.ex-cam,.tile.larga){background:var(--red)!important;box-shadow:0 3px 8px rgba(215,20,26,.25)!important;border:0!important}
+  body.leve.vidro .overlay{background:rgba(10,6,6,.45)}
+  body.leve.vidro :is(.sheet,.nv-card,#dialog .box,.dialog .box){background:var(--card)!important;box-shadow:0 -4px 16px rgba(0,0,0,.15)!important}
+  body.leve.vidro:not(.desk) #gaveta nav{background:var(--card)!important}
+  body.leve.vidro .toast{background:#26262B!important}
+  body.leve main:not(.hidden){animation:none}
+  body.leve .cardv .atz i{animation:none}
+  body.leve :is(.graf .bar,.barras .b i,.cb-v .bar i){animation:none}
+  .gv-leve small{display:block;font-size:11px;font-weight:600;color:var(--muted);margin-top:1px}
+</style>`);
+aplicaLeve();
+/* no automático, mede a fluidez nos primeiros segundos: se a tela estiver travando, liga o modo leve */
+(function mede(){
+  if (leveModo() !== "auto" || document.body.classList.contains("leve")) return;
+  let n = 0, lentos = 0, ult = 0; const ini = performance.now() + 1500;
+  const q = t => { if (t > ini){ if (ult){ n++; if (t - ult > 34) lentos++; } ult = t; }
+    if (n < 90) requestAnimationFrame(q);
+    else if (lentos / n > .25 && !document.hidden){ leveTravou = true; aplicaLeve(); } };
+  requestAnimationFrame(q);
+})();
+/* item no menu: Modo leve (Automático → Ligado → Desligado) */
+const desenhaGavetaLeve = desenhaGaveta;
+desenhaGaveta = function(){
+  desenhaGavetaLeve();
+  const nav = document.getElementById("gvNav"), tema = nav && nav.querySelector("[data-tema]"); if (!tema) return;
+  const m = leveModo(), ativo = document.body.classList.contains("leve");
+  const txt = m === "auto" ? `Automático · ${ativo ? "ligado" : "desligado"} neste celular` : m === "on" ? "Ligado" : "Desligado";
+  tema.insertAdjacentHTML("afterend", `<button class="it gv-leve" data-leve="1">${svg("leve")}<span>Modo leve<small>${txt}</small></span></button>`);
+  nav.querySelector("[data-leve]").onclick = () => { const p = { auto: "on", on: "off", off: "auto" }[m]; lsSet(LS_LEVE, p); aplicaLeve(); desenhaGaveta();
+    toast(p === "on" ? "Modo leve ligado: sem efeito de vidro, mais rápido." : p === "off" ? "Modo leve desligado." : "Modo leve no automático."); };
+};
+
 /* ---------- ao entrar ---------- */
 const loginAnt = doLogin;
 doLogin = async function(e){ atendimento = false; VENDAS = null; REDE = null; return loginAnt(e); };
