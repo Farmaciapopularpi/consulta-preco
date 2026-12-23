@@ -2876,17 +2876,17 @@ function postMini(img){
   if (!img) return ""; const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height, k = 112 / Math.max(w, h);
   const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); return c.toDataURL("image/png");
 }
+let POST_FONTE = null;   // produtos escolhidos na aba Marketing → Posts: {k, c, d, p, de}
 function postLista(){
   const it = [], meds = [];
-  CESTA.forEach(x => { if (postEhMed(x)) { meds.push(x); return; } const pr = precosCesta(x); if (pr.un == null) return;
-    it.push({ k: x.k, c: x.avulso ? "" : String((x.snap && x.snap.c) || (DB.items[x.k] || {}).c || "").replace(/\D/g, ""), d: pr.d, p: pr.un, de: pr.de != null && pr.de > pr.un ? pr.de : null }); });
+  (POST_FONTE || []).forEach(x => { if (postEhMed({ k: x.k, snap: { d: x.d } })) { meds.push(x); return; } if (x.p == null) return; it.push(x); });
   return { it, meds };
 }
 const postMax = () => ART.TPL[POST.tpl].max;
 function postAbre(){
-  if (!CESTA.length){ toast("A cesta está vazia."); return; }
+  if (!(POST_FONTE || []).length){ toast("Escolha os produtos do post."); return; }
   const { it, meds } = postLista();
-  if (!it.length){ toast("Na cesta só há medicamentos — eles não podem ser anunciados nas redes sociais."); return; }
+  if (!it.length){ toast("Na lista só há medicamentos — eles não podem ser anunciados nas redes sociais."); return; }
   const tpl = it.length === 1 ? "destaque" : it.length <= 3 ? "story" : "semana";
   POST = { it, meds: meds.length, tpl, sel: it.slice(0, ART.TPL[tpl].max).map(x => x.k), titulo: null, selo: null, validade: postValDef(), canvas: null };
   const ov = folha(`<span class="tag y">📣 Post para redes sociais</span>
@@ -3018,21 +3018,14 @@ async function postGuarda(){
     }catch(e){}
   }
 }
-/* botão na Cesta */
-(function(){
-  const ref = document.getElementById("cestaImg"); if (!ref || document.getElementById("cestaPost")) return;
-  const row = document.createElement("div"); row.className = "row";
-  row.innerHTML = `<button class="bigbtn btn-ghost" id="cestaPost" style="font-size:15px">${postSvg(ICO.post)}Criar post para redes sociais</button>`;
-  ref.closest(".row").after(row);
-  document.getElementById("cestaPost").onclick = postAbre;
-})();
 
 /* ===== NOVIDADES DO APP (tutorial das funções novas) =====
    Para anunciar uma novidade: acrescente um bloco no INÍCIO de NOVIDADES com um id novo (data).
    Cada colaborador vê o tutorial uma vez, ao abrir o app. Enquanto não vê, fica em Menu → Novidades do app; depois de visto, some até a próxima novidade. */
 const NOVIDADES = [
-  { id: "2026-12-16", itens: [
-    { e: "📣", t: "Post para redes sociais", x: "Na <b>Cesta</b>, toque em <b>Criar post para redes sociais</b>: escolha o modelo, os produtos e a foto de cada um. A arte sai pronta, com o WhatsApp da sua loja, para postar no Instagram ou mandar no WhatsApp. Medicamentos não entram.", ir: "cesta", btn: "Abrir a cesta" }
+  { id: "2026-12-23", itens: [
+    { e: "📌", t: "Tarefas e lembretes", x: "Na nova aba <b>Marketing</b>, aparecem as tarefas e os lembretes que o gerente mandou para você. A tarefa fica <b>fixada</b> até você tocar em <b>Marcar como feita</b>, e a cor mostra se o prazo está perto.", ir: "mkt", btn: "Abrir Marketing" },
+    { e: "📣", t: "Posts agora ficam no Marketing", x: "O <b>post para redes sociais</b> saiu da Cesta e foi para <b>Marketing → Posts</b>. Busque o produto, leia o código ou escolha direto das <b>promoções ativas</b>. Medicamentos não entram.", ir: "mkt:posts", btn: "Criar um post" }
   ] },
   { id: "2026-12-12", itens: [
     { e: "✨", t: "Visual novo: Liquid Glass", x: "O app ficou com cara de vidro, inspirado no iPhone: cartões translúcidos, botões em gel e luzes que se mexem no fundo. Funciona no tema claro e no escuro." },
@@ -3306,6 +3299,516 @@ desenhaGaveta = function(){
   nav.querySelector("[data-leve]").onclick = () => { const p = { auto: "on", on: "off", off: "auto" }[m]; lsSet(LS_LEVE, p); aplicaLeve(); desenhaGaveta();
     toast(p === "on" ? "Modo leve ligado: sem efeito de vidro, mais rápido." : p === "off" ? "Modo leve desligado." : "Modo leve no automático."); };
 };
+
+/* ===== FUNÇÕES ESPECIAIS (frota / marketing) ===== */
+let FUN = { frota: false, avisar: false };
+async function carregaFun(){
+  if (!SESSION) return;
+  try{ FUN = await rpc("minhas_funcoes", { p_token: SESSION.token }) || FUN; }catch(e){}
+  const n = document.getElementById("gvNav"); if (n) n.dataset.sb = "";
+  if (document.body.classList.contains("sb-on")) try{ desenhaSidebar(); }catch(e){}
+}
+
+/* ===== VEÍCULOS: MANUTENÇÃO DAS MOTOS E DO CARRO ===== */
+ICO.moto = '<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5h6l3-6h3.5M14.5 10.5L13 7h-3M18.5 16.5l-2.5-6"/>';
+ICO.carro = '<path d="M5 17h14M3 17v-4.5L5.5 7h13L21 12.5V17"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M3.5 12.5h17"/>';
+ICO.chave2 = '<path d="M14.7 6.3a4 4 0 0 0 5 5L22 14l-3 3-2.3-2.3a4 4 0 0 1-5-5L3 18.5 5.5 21l8.7-8.7"/>';
+const VI = { oleo: ["Troca de óleo", "🛢️"], revisao: ["Revisão", "🔧"], pneu: ["Pneus", "🛞"], freio: ["Freio", "🛑"], corrente: ["Corrente / relação", "⛓️"],
+  ipva: ["IPVA", "📄"], licenciamento: ["Licenciamento", "📄"], seguro: ["Seguro", "🛡️"], conserto: ["Conserto", "🔨"], peca: ["Peça trocada", "⚙️"], outro: ["Outro serviço", "📝"] };
+/* sugestão do próximo, para já vir preenchido (o responsável pode mudar) */
+const VI_PROX = { moto: { oleo: [1000, 3], revisao: [3000, 6], pneu: [12000, 0], freio: [8000, 0], corrente: [10000, 0] },
+                  carro: { oleo: [5000, 6], revisao: [10000, 12], pneu: [40000, 0], freio: [20000, 0] } };
+const VI_DOC = ["ipva", "licenciamento", "seguro"];
+const vfResp = () => (FUN.funcoes || []).includes("frota");   // o aviso na tela inicial é só para o responsável
+let VEIC = null;
+document.head.insertAdjacentHTML("beforeend", `<style>
+  #viewFrota{max-width:560px;margin:0 auto;padding:0 16px calc(28px + var(--safe-bot,0px));width:100%;box-sizing:border-box;min-width:0}
+  body.desk.sb-on #viewFrota{max-width:1160px!important;padding-top:8px}
+  .vf-res{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}
+  .vf-res div{background:var(--card);border-radius:18px;padding:12px;text-align:center}
+  .vf-res b{display:block;font-size:24px;line-height:1.1} .vf-res small{font-size:11.5px;font-weight:700;color:var(--muted)}
+  .vf-res .v b{color:#D7141A} .vf-res .p b{color:#C77700} .vf-res .o b{color:#118A3E}
+  body.escuro .vf-res .v b{color:#FF6B70} body.escuro .vf-res .p b{color:#FFC14D} body.escuro .vf-res .o b{color:#4ADE80}
+  .vf-card{background:var(--card);border-radius:24px;padding:16px}
+  .vf-top{display:flex;align-items:center;gap:12px}
+  .vf-ic{width:48px;height:48px;border-radius:16px;background:#FDECEC;color:var(--red);display:grid;place-items:center;flex:none}
+  .vf-ic svg{width:28px;height:28px} body.escuro .vf-ic{background:#3A1012;color:#FF8A8E}
+  .vf-top .g{flex:1;min-width:0} .vf-top b{display:block;font-size:17px} .vf-top small{display:block;font-size:12.5px;color:var(--muted);margin-top:1px}
+  .vf-placa{display:inline-block;font:800 11.5px/1 ui-monospace,monospace;letter-spacing:.08em;border:1.5px solid var(--ink);border-radius:6px;padding:3px 6px;margin-right:6px;color:var(--ink)}
+  .vf-km{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0 4px;padding:10px 12px;background:var(--bg);border-radius:14px}
+  .vf-km b{font-size:20px;font-variant-numeric:tabular-nums} .vf-km small{font-size:11.5px;color:var(--muted);display:block}
+  .vf-km button{border:0;border-radius:12px;background:var(--ink);color:var(--card);padding:9px 12px;font:800 13px inherit;font-family:inherit;cursor:pointer;white-space:nowrap}
+  .vf-its{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+  .vf-it{display:flex;gap:8px;align-items:flex-start;border:0;text-align:left;border-radius:14px;padding:9px 10px;background:var(--bg);font-family:inherit;color:var(--ink);cursor:pointer;min-width:0;position:relative}
+  .vf-it::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;margin-top:4px;background:#C9C3BA}
+  .vf-it.ok::before{background:#118A3E} .vf-it.perto::before{background:#E0A100;box-shadow:0 0 0 4px rgba(224,161,0,.2)} .vf-it.vencido::before{background:#D7141A;box-shadow:0 0 0 4px rgba(215,20,26,.18)}
+  .vf-it.vencido{background:#FDECEC} .vf-it.perto{background:#FFF6DA}
+  body.escuro .vf-it.vencido{background:#3A1214} body.escuro .vf-it.perto{background:#33290A}
+  .vf-it span{min-width:0} .vf-it b{display:block;font-size:12.5px} .vf-it small{display:block;font-size:11.5px;color:var(--muted);line-height:1.3}
+  .vf-it.vencido small{color:#B3121A;font-weight:700} .vf-it.perto small{color:#8A5A00;font-weight:700}
+  body.escuro .vf-it.vencido small{color:#FF8A8E} body.escuro .vf-it.perto small{color:#FFD27A}
+  .vf-acts{display:flex;gap:8px;margin-top:12px}
+  .vf-acts button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:14px;padding:11px;font:800 13.5px inherit;font-family:inherit;cursor:pointer;background:var(--bg);color:var(--ink)}
+  .vf-acts button.p{background:var(--red);color:#fff} .vf-acts svg{width:17px;height:17px}
+  .vf-hist{display:grid;gap:8px;margin-top:6px}
+  .vf-h{display:flex;gap:10px;padding:10px 12px;border-radius:14px;background:var(--bg);font-size:13px}
+  .vf-h .e{font-size:20px;line-height:1} .vf-h .g{flex:1;min-width:0} .vf-h b{display:block} .vf-h small{display:block;color:var(--muted);line-height:1.35}
+  .vf-h .v{font-weight:800;white-space:nowrap} .vf-h button{border:0;background:none;color:var(--muted);cursor:pointer;padding:0 0 0 4px}
+  .vf-h button svg{width:16px;height:16px}
+  .vf-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .vf-grid button{border:1.5px solid #E3DFD8;background:var(--card);border-radius:14px;padding:9px 4px;font:700 11.5px inherit;font-family:inherit;color:var(--ink);cursor:pointer;line-height:1.2}
+  .vf-grid button i{display:block;font-style:normal;font-size:19px;margin-bottom:3px}
+  .vf-grid button.on{border-color:var(--red);background:#FFF5F5;color:var(--red)}
+  body.escuro .vf-grid button{border-color:#34343A} body.escuro .vf-grid button.on{background:#3A1214;border-color:#FF6B70;color:#FF8A8E}
+  .vf-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+  .vf-2>label{min-width:0} .vf-2 input{width:100%;box-sizing:border-box;min-width:0}
+  .vf-sec{font-size:11.5px;font-weight:800;letter-spacing:.08em;color:var(--muted);margin:14px 2px 6px}
+  .vf-dica{font-size:12px;color:var(--muted);margin:2px 2px 0}
+  body.desk.sb-on #vfLista{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+</style>`);
+NOVAS.push("viewFrota");
+document.querySelector(".app").insertAdjacentHTML("beforeend", `<main id="viewFrota" class="hidden">
+  <div class="h-top"><button class="rbtn js-menu" aria-label="Abrir menu">${svg("menu")}</button></div>
+  <div class="r-tit"><small>MANUTENÇÃO</small><h1>Veículos</h1><p id="vfSub"></p></div>
+  <div class="vf-res" id="vfRes"></div>
+  <div class="ex-lista" id="vfLista"></div>
+  <button class="ex-add" id="vfNovo" style="margin-top:12px">${svg("mais")}Cadastrar moto ou carro</button>
+</main>`);
+if (!ICO.mais) ICO.mais = '<path d="M12 5v14M5 12h14"/>';
+document.getElementById("vfNovo").innerHTML = `${svg("mais")}Cadastrar moto ou carro`;
+const kmFmt = n => (n == null ? "—" : Number(n).toLocaleString("pt-BR")) ;
+const dataBRc = d => d ? String(d).slice(0, 10).split("-").reverse().join("/") : "";
+function vfTxt(it, v){
+  if (it.situacao === "sem") return "Sem registro";
+  const p = [];
+  if (it.falta_km != null) p.push(it.falta_km <= 0 ? `passou ${kmFmt(-it.falta_km)} km` : `faltam ${kmFmt(it.falta_km)} km`);
+  if (it.falta_dias != null) p.push(it.falta_dias < 0 ? `venceu há ${-it.falta_dias} ${-it.falta_dias === 1 ? "dia" : "dias"}` : it.falta_dias === 0 ? "vence hoje" : it.falta_dias <= 45 ? `vence em ${it.falta_dias} ${it.falta_dias === 1 ? "dia" : "dias"}` : `vence ${dataBRc(it.prox_data)}`);
+  if (!p.length) p.push(`feito em ${dataBRc(it.data)}`);
+  return p.join(" · ");
+}
+async function abreFrota(){
+  show("viewFrota"); document.getElementById("vfSub").textContent = "Carregando…";
+  try{ VEIC = (await rpc("veic_listar", { p_token: SESSION.token })).veiculos || []; }catch(e){ VEIC = []; toast(msgErro(e)); }
+  desenhaFrota(); pintaFrotaHome();
+}
+function vfConta(){ let v = 0, p = 0, o = 0; (VEIC || []).filter(x => x.ativo).forEach(x => x.itens.forEach(i => { if (i.situacao === "vencido") v++; else if (i.situacao === "perto") p++; else if (i.situacao === "ok") o++; })); return { v, p, o }; }
+function desenhaFrota(){
+  const L = document.getElementById("vfLista"), ativos = (VEIC || []).filter(v => v.ativo), c = vfConta();
+  const gasto = ativos.reduce((a, v) => a + Number(v.gasto_ano || 0), 0);
+  document.getElementById("vfSub").textContent = VEIC.length ? `${ativos.length} ${ativos.length === 1 ? "veículo" : "veículos"} · gasto em ${new Date().getFullYear()}: ${fmt(gasto)}` : "Cadastre as motos e o carro para começar.";
+  document.getElementById("vfRes").innerHTML = VEIC.length ? `<div class="v"><b>${c.v}</b><small>Vencidos</small></div><div class="p"><b>${c.p}</b><small>Chegando</small></div><div class="o"><b>${c.o}</b><small>Em dia</small></div>` : "";
+  L.innerHTML = VEIC.length ? VEIC.map(v => `<div class="vf-card" style="${v.ativo ? "" : "opacity:.55"}">
+      <div class="vf-top"><span class="vf-ic">${svg(v.tipo)}</span><div class="g"><b>${esc(v.nome)}</b><small>${v.placa ? `<span class="vf-placa">${esc(v.placa)}</span>` : ""}${esc(v.loja || "")}${v.ativo ? "" : " · desativado"}</small></div></div>
+      <div class="vf-km"><div><small>QUILOMETRAGEM</small><b>${kmFmt(v.km)} km</b><small>${v.km_em ? "atualizada " + quandoRel(v.km_em) : ""}</small></div><button data-vkm="${v.id}">Atualizar km</button></div>
+      <div class="vf-its">${v.itens.map(i => `<button class="vf-it ${i.situacao}" data-vit="${v.id}:${i.item}"><span><b>${VI[i.item][0]}</b><small>${vfTxt(i, v)}</small></span></button>`).join("")}</div>
+      <div class="vf-acts"><button class="p" data-vreg="${v.id}">${svg("chave2")}Registrar serviço</button><button data-vhis="${v.id}">Histórico</button></div></div>`).join("")
+    : `<div class="ex-vazio">${svg("moto")}Nenhum veículo cadastrado ainda.</div>`;
+  const ach = id => VEIC.find(v => v.id === +id);
+  L.querySelectorAll("[data-vkm]").forEach(b => b.onclick = () => vfKm(ach(b.dataset.vkm)));
+  L.querySelectorAll("[data-vreg]").forEach(b => b.onclick = () => vfRegistrar(ach(b.dataset.vreg)));
+  L.querySelectorAll("[data-vit]").forEach(b => b.onclick = () => { const [id, it] = b.dataset.vit.split(":"); vfRegistrar(ach(id), it); });
+  L.querySelectorAll("[data-vhis]").forEach(b => b.onclick = () => vfHistorico(ach(b.dataset.vhis)));
+}
+document.getElementById("vfNovo").onclick = () => vfEditar();
+const vfTroca = (v, nv) => { const i = VEIC.findIndex(x => x.id === nv.id); if (i >= 0) VEIC[i] = nv; else VEIC.push(nv); desenhaFrota(); pintaFrotaHome(); };
+function vfEditar(v){
+  let tipo = v ? v.tipo : "moto";
+  folha(`<span class="tag y">${v ? "Editar veículo" : "Novo veículo"}</span>
+    <div class="vf-sec">TIPO</div><div class="ex-lojas" id="vfTipo"><button data-t="moto">🏍️ Moto</button><button data-t="carro">🚗 Carro</button></div>
+    <div class="ex-f" style="margin-top:12px"><label>Nome *<input id="vfNome" maxlength="40" value="${esc(v ? v.nome : "")}" placeholder="Ex.: Moto entrega Valença / Strada"></label>
+    <div class="vf-2"><label>Placa<input id="vfPlaca" maxlength="8" value="${esc(v ? v.placa || "" : "")}" placeholder="ABC1D23" style="text-transform:uppercase"></label>
+    <label>Km atual<input id="vfKmI" inputmode="numeric" value="${v ? v.km : ""}" placeholder="0"></label></div>
+    <label>Loja onde fica<select id="vfLoja" style="padding:12px;border-radius:14px;border:1.5px solid #E3DFD8;font-size:16px;font-family:inherit;background:var(--card);color:var(--ink)"><option value="">—</option>${LOJAS.map(l => `<option ${v && v.loja === l ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+    ${v ? `<label class="entrega" style="margin-top:12px"><input type="checkbox" id="vfAtivo" ${v.ativo ? "" : "checked"}><span>Desativar (vendido ou parado)</span></label>` : ""}
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="vfNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="vfOk" style="font-size:15px;padding:12px">Salvar</button></div>`, ov => {
+    const q = s => ov.querySelector(s), pt = () => ov.querySelectorAll("#vfTipo button").forEach(b => b.classList.toggle("on", b.dataset.t === tipo));
+    ov.querySelectorAll("#vfTipo button").forEach(b => b.onclick = () => { tipo = b.dataset.t; pt(); }); pt();
+    q("#vfKmI").oninput = e => e.target.value = e.target.value.replace(/\D/g, "").slice(0, 7);
+    q("#vfNo").onclick = () => ov.remove();
+    q("#vfOk").onclick = async () => {
+      const nome = q("#vfNome").value.trim(); if (nome.length < 2){ toast("Dê um nome para o veículo."); return; }
+      const b = q("#vfOk"); b.disabled = true;
+      try{ const r = await rpc("veic_salvar", { p_token: SESSION.token, p_id: v ? v.id : null, p_tipo: tipo, p_nome: nome, p_placa: q("#vfPlaca").value, p_loja: q("#vfLoja").value,
+          p_km: q("#vfKmI").value === "" ? (v ? v.km : 0) : +q("#vfKmI").value, p_ativo: v ? !q("#vfAtivo").checked : true });
+        ov.remove(); vfTroca(v, r); toast(v ? "Veículo atualizado." : "Veículo cadastrado."); }
+      catch(e){ b.disabled = false; toast(msgErro(e)); }
+    };
+  });
+}
+function vfKm(v){
+  folha(`<span class="tag y">Atualizar km</span><div style="font-weight:800;font-size:17px;margin-top:12px">${esc(v.nome)}</div>
+    <p style="margin:2px 0 12px;color:var(--muted);font-size:13px">Última: ${kmFmt(v.km)} km ${v.km_em ? "· " + quandoRel(v.km_em) : ""}</p>
+    <div class="ex-f"><label>Quilometragem do painel agora<input id="vkNum" inputmode="numeric" placeholder="${v.km}" style="font-size:24px;font-weight:800"></label></div>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="vkNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="vkOk" style="font-size:15px;padding:12px">Salvar</button></div>`, ov => {
+    const i = ov.querySelector("#vkNum"); setTimeout(() => i.focus(), 60);
+    i.oninput = () => i.value = i.value.replace(/\D/g, "").slice(0, 7);
+    ov.querySelector("#vkNo").onclick = () => ov.remove();
+    ov.querySelector("#vkOk").onclick = async () => {
+      const km = +i.value; if (!i.value){ toast("Digite a quilometragem."); return; }
+      const ok = async () => { try{ const r = await rpc("veic_km", { p_token: SESSION.token, p_id: v.id, p_km: km }); ov.remove(); vfTroca(v, r); toast("Quilometragem atualizada."); }catch(e){ toast(msgErro(e)); } };
+      if (km < v.km) confirmBox(`O km digitado (${kmFmt(km)}) é menor que o último (${kmFmt(v.km)}). Salvar assim mesmo?`, ok, { yes: "Salvar" }); else ok();
+    };
+  });
+}
+function vfRegistrar(v, item0, reg){
+  let item = item0 || (reg && reg.item) || "oleo";
+  const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Fortaleza" });
+  const lista = (v.tipo === "moto" ? ["oleo", "revisao", "pneu", "freio", "corrente"] : ["oleo", "revisao", "pneu", "freio"]).concat(VI_DOC, ["conserto", "peca", "outro"]);
+  folha(`<span class="tag y">${reg ? "Editar registro" : "Registrar serviço"}</span><div style="font-weight:800;font-size:16px;margin-top:10px">${esc(v.nome)} ${v.placa ? `<span class="vf-placa">${esc(v.placa)}</span>` : ""}</div>
+    <div class="vf-sec">O QUE FOI FEITO</div><div class="vf-grid" id="vrIt">${lista.map(k => `<button data-k="${k}"><i>${VI[k][1]}</i>${VI[k][0]}</button>`).join("")}</div>
+    <div class="ex-f" style="margin-top:12px">
+      <div class="vf-2"><label id="vrDataL">Data<input id="vrData" type="date" value="${reg ? reg.data : hoje}"></label><label id="vrKmL">Km no dia<input id="vrKm" inputmode="numeric" value="${reg ? reg.km ?? "" : v.km}"></label></div>
+      <div class="vf-2"><label>Valor (R$)<input id="vrVal" inputmode="decimal" value="${reg && reg.valor != null ? String(reg.valor).replace(".", ",") : ""}" placeholder="0,00"></label><label>Onde<input id="vrLoc" maxlength="60" value="${esc(reg ? reg.local || "" : "")}" placeholder="Oficina / loja"></label></div>
+      <label>Observação<input id="vrObs" maxlength="200" value="${esc(reg ? reg.obs || "" : "")}" placeholder="Ex.: óleo 20W50, filtro trocado"></label>
+    </div>
+    <div class="vf-sec" id="vrProxT">PRÓXIMA VEZ</div>
+    <div class="ex-f"><div class="vf-2"><label id="vrPkL">No km<input id="vrPk" inputmode="numeric"></label><label id="vrPdL">Ou na data<input id="vrPd" type="date"></label></div></div>
+    <p class="vf-dica" id="vrDica"></p>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="vrNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="vrOk" style="font-size:15px;padding:12px">Salvar</button></div>`, ov => {
+    const q = s => ov.querySelector(s);
+    const sugere = (manual) => {
+      const doc = VI_DOC.includes(item), avul = ["conserto", "peca", "outro"].includes(item), s = (VI_PROX[v.tipo] || {})[item];
+      q("#vrKmL").style.display = doc ? "none" : ""; q("#vrPkL").style.display = doc || avul ? "none" : "";
+      q("#vrProxT").textContent = doc ? "PRÓXIMO VENCIMENTO" : "PRÓXIMA VEZ"; q("#vrPdL").firstChild.textContent = doc ? "Vence em" : "Ou na data";
+      q("#vrProxT").style.display = q("#vrPdL").parentElement.parentElement.style.display = avul ? "none" : "";
+      if (reg && !manual){ q("#vrPk").value = reg.prox_km ?? ""; q("#vrPd").value = reg.prox_data || ""; }
+      else if (manual){
+        const km = +q("#vrKm").value || v.km;
+        q("#vrPk").value = s && s[0] && !doc ? km + s[0] : "";
+        if (s && s[1]){ const d = new Date(q("#vrData").value + "T12:00:00"); d.setMonth(d.getMonth() + s[1]); q("#vrPd").value = d.toISOString().slice(0, 10); }
+        else if (doc){ const d = new Date(q("#vrData").value + "T12:00:00"); d.setFullYear(d.getFullYear() + 1); q("#vrPd").value = d.toISOString().slice(0, 10); }
+        else q("#vrPd").value = "";
+      }
+      q("#vrDica").textContent = doc ? "O app avisa 15 dias antes de vencer." : avul ? "Fica guardado no histórico e no gasto do ano." :
+        s ? `Sugestão para ${v.tipo}: a cada ${kmFmt(s[0])} km${s[1] ? ` ou ${s[1]} meses` : ""}. Pode mudar. O app avisa ${v.tipo === "moto" ? "200" : "500"} km antes.` : "";
+      ov.querySelectorAll("#vrIt button").forEach(b => b.classList.toggle("on", b.dataset.k === item));
+    };
+    ov.querySelectorAll("#vrIt button").forEach(b => b.onclick = () => { item = b.dataset.k; sugere(true); });
+    q("#vrKm").oninput = () => { q("#vrKm").value = q("#vrKm").value.replace(/\D/g, "").slice(0, 7); if (!reg) sugere(true); };
+    q("#vrPk").oninput = () => q("#vrPk").value = q("#vrPk").value.replace(/\D/g, "").slice(0, 7);
+    q("#vrData").onchange = () => { if (!reg) sugere(true); };
+    sugere(!reg);
+    q("#vrNo").onclick = () => ov.remove();
+    q("#vrOk").onclick = async () => {
+      const num = s => s === "" ? null : +s, val = q("#vrVal").value.replace(/\./g, "").replace(",", ".");
+      if (!q("#vrData").value){ toast("Coloque a data."); return; }
+      const b = q("#vrOk"); b.disabled = true;
+      try{ const r = await rpc("veic_registrar", { p_token: SESSION.token, p_id: reg ? reg.id : null, p_veiculo: v.id, p_item: item, p_data: q("#vrData").value,
+          p_km: VI_DOC.includes(item) ? null : num(q("#vrKm").value), p_valor: val === "" ? null : +val, p_local: q("#vrLoc").value, p_obs: q("#vrObs").value,
+          p_prox_km: q("#vrPkL").style.display === "none" ? null : num(q("#vrPk").value), p_prox_data: q("#vrPd").value || null });
+        ov.remove(); vfTroca(v, r); toast(`${VI[item][0]} registrado.`); }
+      catch(e){ b.disabled = false; toast(msgErro(e)); }
+    };
+  });
+}
+async function vfHistorico(v){
+  const ov = folha(`<span class="tag y">Histórico</span><div class="vf-top" style="margin-top:12px"><span class="vf-ic">${svg(v.tipo)}</span><div class="g"><b>${esc(v.nome)}</b><small>${v.placa ? `<span class="vf-placa">${esc(v.placa)}</span>` : ""}${kmFmt(v.km)} km · gasto no ano ${fmt(Number(v.gasto_ano || 0))}</small></div></div>
+    <div class="vf-hist" id="vhL"><div class="vf-dica">Carregando…</div></div>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="vhEd" style="font-size:14px;padding:12px">Editar veículo</button><button class="bigbtn btn-ghost" id="vhNo" style="font-size:14px;padding:12px">Fechar</button></div>`);
+  ov.querySelector("#vhNo").onclick = () => ov.remove();
+  ov.querySelector("#vhEd").onclick = () => { ov.remove(); vfEditar(v); };
+  let H = []; try{ H = await rpc("veic_historico", { p_token: SESSION.token, p_veiculo: v.id }) || []; }catch(e){ toast(msgErro(e)); }
+  const L = ov.querySelector("#vhL"); if (!L) return;
+  L.innerHTML = H.length ? H.map(r => `<div class="vf-h"><span class="e">${VI[r.item][1]}</span><div class="g"><b>${VI[r.item][0]}</b><small>${dataBRc(r.data)}${r.km != null ? " · " + kmFmt(r.km) + " km" : ""}${r.local ? " · " + esc(r.local) : ""}</small>
+      ${r.obs ? `<small>${esc(r.obs)}</small>` : ""}${r.prox_km || r.prox_data ? `<small>Próxima: ${[r.prox_km ? kmFmt(r.prox_km) + " km" : "", r.prox_data ? dataBRc(r.prox_data) : ""].filter(Boolean).join(" ou ")}</small>` : ""}</div>
+      <span class="v">${r.valor != null ? fmt(Number(r.valor)) : ""}</span><button data-hed="${r.id}" aria-label="Editar">${svg("lapis")}</button><button data-hex="${r.id}" aria-label="Excluir">${svg("lixo")}</button></div>`).join("")
+    : `<div class="vf-dica" style="padding:12px 2px">Nada registrado ainda.</div>`;
+  L.querySelectorAll("[data-hed]").forEach(b => b.onclick = () => { ov.remove(); vfRegistrar(v, null, H.find(r => r.id === +b.dataset.hed)); });
+  L.querySelectorAll("[data-hex]").forEach(b => b.onclick = () => { const r = H.find(x => x.id === +b.dataset.hex);
+    confirmBox(`Excluir o registro de <b>${VI[r.item][0]}</b> de ${dataBRc(r.data)}?`, async () => { try{ const nv = await rpc("veic_excluir_reg", { p_token: SESSION.token, p_id: r.id }); vfTroca(v, nv); ov.remove(); vfHistorico(nv); }catch(e){ toast(msgErro(e)); } }, { yes: "Excluir" }); });
+}
+if (!ICO.lapis) ICO.lapis = '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>';
+/* aviso na tela inicial para o responsável */
+(function(){ const d = document.createElement("div"); d.id = "hFrota"; const h = document.getElementById("hEnc"); if (h) h.after(d); else { const lado = document.querySelector("#hLado > div"); if (lado) lado.prepend(d); else document.getElementById("hCard").after(d); } })();
+async function carregaFrotaHome(){
+  if (!vfResp()){ pintaFrotaHome(); return; }
+  try{ VEIC = (await rpc("veic_listar", { p_token: SESSION.token })).veiculos || []; }catch(e){ return; }
+  pintaFrotaHome();
+}
+function pintaFrotaHome(){
+  const el = document.getElementById("hFrota"); if (!el) return;
+  const alerta = []; (VEIC || []).filter(v => v.ativo).forEach(v => v.itens.forEach(i => { if (i.situacao === "vencido" || i.situacao === "perto") alerta.push({ v, i }); }));
+  if (!SESSION || !vfResp() || !alerta.length){ el.innerHTML = ""; return; }
+  alerta.sort((a, b) => (a.i.situacao === "vencido" ? 0 : 1) - (b.i.situacao === "vencido" ? 0 : 1));
+  el.innerHTML = `<div class="ex-home"><div class="cab"><span class="ic">${svg("chave2")}</span><b>Manutenção: ${alerta.length} ${alerta.length === 1 ? "aviso" : "avisos"}</b><span class="ex-badge">${alerta.length}</span></div>
+    ${alerta.slice(0, 3).map(a => `<div class="lin"><span>${a.i.situacao === "vencido" ? "🔴" : "🟡"} ${VI[a.i.item][0]} · ${esc(a.v.nome)}</span><small>${vfTxt(a.i, a.v)}</small></div>`).join("")}
+    ${alerta.length > 3 ? `<div class="lin"><small>+ ${alerta.length - 3} ${alerta.length - 3 === 1 ? "aviso" : "avisos"}</small></div>` : ""}
+    <button class="ir" id="hFrotaIr">Ver veículos</button></div>`;
+  document.getElementById("hFrotaIr").onclick = () => irPara("frota");
+}
+
+/* ===== MARKETING: TAREFAS (PINS), LEMBRETES, POSTS ===== */
+ICO.mkt = '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>';
+ICO.pin = '<path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/><path d="M12 14v7"/>';
+ICO.sino = '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>';
+ICO.enviar = '<path d="M4 12l16-8-6 16-3-7z"/><path d="M11 13l9-9"/>';
+if (!ICO.mais) ICO.mais = '<path d="M12 5v14M5 12h14"/>';
+let AVS = null, AVENV = null, mkAba = "tarefas";
+const LS_MKP = "fmp_mk_post";
+let MKP = lsGet(LS_MKP) || [];
+document.head.insertAdjacentHTML("beforeend", `<style>
+  #viewMkt{max-width:560px;margin:0 auto;padding:0 16px calc(28px + var(--safe-bot,0px));width:100%;box-sizing:border-box;min-width:0}
+  body.desk.sb-on #viewMkt{max-width:1160px!important;padding-top:8px}
+  .mk-pins{display:grid;gap:12px}
+  body.desk.sb-on .mk-pins{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  .mk-pin{position:relative;background:#FFF8D6;border-radius:6px 20px 20px 20px;padding:18px 16px 14px;box-shadow:0 2px 0 rgba(150,110,0,.12),0 6px 16px rgba(120,80,0,.08);color:#2A2412}
+  .mk-pin::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;border-radius:6px 0 0 20px;background:#2E9E5B}
+  .mk-pin.perto::before{background:#E0A100} .mk-pin.hoje::before,.mk-pin.amanha::before{background:#F06A1D} .mk-pin.atrasada::before{background:#D7141A}
+  .mk-pin.feita{background:#EFEDE8;color:#6B6B75;box-shadow:none} .mk-pin.feita::before{background:#B9B3AA}
+  body.escuro .mk-pin{background:#2B2614;color:#F3EBD2;box-shadow:none} body.escuro .mk-pin.feita{background:#1C1C20;color:#8A8A93}
+  .mk-pin .tach{position:absolute;top:-9px;right:18px;width:26px;height:26px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;box-shadow:0 3px 6px rgba(0,0,0,.25)}
+  .mk-pin.feita .tach{background:#B9B3AA} .mk-pin .tach svg{width:14px;height:14px}
+  .mk-pin h4{margin:0 30px 4px 0;font-size:16.5px;line-height:1.25}
+  .mk-pin.feita h4{text-decoration:line-through;text-decoration-thickness:1.5px}
+  .mk-pin p{margin:0 0 8px;font-size:13.5px;line-height:1.4;white-space:pre-wrap}
+  .mk-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:#7A6F55} body.escuro .mk-meta{color:#B8AE92}
+  .mk-chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:800;padding:4px 9px;border-radius:999px;background:#E3F4E8;color:#118A3E}
+  .mk-chip.perto{background:#FFF0C2;color:#8A5A00} .mk-chip.hoje,.mk-chip.amanha{background:#FFE3D2;color:#B34700} .mk-chip.atrasada{background:#FDE3E1;color:#A50E13} .mk-chip.feita{background:#E8E5DF;color:#6B6B75} .mk-chip.sem{background:#F0ECE6;color:#6B6B75}
+  body.escuro .mk-chip{background:#0F2A18;color:#4ADE80} body.escuro .mk-chip.perto{background:#3A3000;color:#FFE27A} body.escuro .mk-chip.hoje,body.escuro .mk-chip.amanha{background:#3A1E0A;color:#FFB07A} body.escuro .mk-chip.atrasada{background:#3A1214;color:#FF8A8E} body.escuro .mk-chip.feita,body.escuro .mk-chip.sem{background:#2A2A30;color:#B5B5BD}
+  .mk-ok{margin-top:12px;width:100%;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:14px;padding:12px;font:800 14px inherit;font-family:inherit;cursor:pointer;background:#118A3E;color:#fff}
+  .mk-ok svg{width:18px;height:18px} .mk-ok.des{background:transparent;color:#6B6B75;border:1.5px solid #D8D2C9;padding:9px}
+  .mk-lem{display:flex;gap:12px;background:var(--card);border-radius:22px;padding:14px 16px;position:relative}
+  .mk-lem .ic{flex:none;width:40px;height:40px;border-radius:20px;background:#FDECEC;color:var(--red);display:grid;place-items:center}
+  .mk-lem .ic svg{width:20px;height:20px} body.escuro .mk-lem .ic{background:#3A1012;color:#FF8A8E}
+  .mk-lem .g{flex:1;min-width:0} .mk-lem b{display:block;font-size:15.5px;line-height:1.3} .mk-lem p{margin:3px 0 0;font-size:13.5px;line-height:1.4;white-space:pre-wrap}
+  .mk-lem small{display:block;color:var(--muted);font-size:12px;margin-top:5px}
+  .mk-lem.novo{box-shadow:0 0 0 2px var(--red) inset} .mk-lem.novo::after{content:"";position:absolute;top:14px;right:14px;width:9px;height:9px;border-radius:50%;background:var(--red)}
+  .mk-lem.lido{opacity:.62}
+  .mk-lem button{margin-top:10px;border:0;border-radius:12px;padding:9px 14px;font:800 13px inherit;font-family:inherit;background:var(--ink);color:var(--card);cursor:pointer}
+  .mk-env{background:var(--card);border-radius:22px;padding:14px 16px}
+  .mk-env .t{display:flex;gap:8px;align-items:flex-start} .mk-env .t b{flex:1;font-size:15px;line-height:1.3}
+  .mk-bar{height:8px;border-radius:4px;background:var(--bg);margin:10px 0 6px;overflow:hidden} .mk-bar i{display:block;height:100%;background:#118A3E;border-radius:4px}
+  .mk-env small{color:var(--muted);font-size:12px}
+  .mk-env details{margin-top:8px;font-size:13px} .mk-env summary{cursor:pointer;font-weight:700;color:var(--ink)}
+  .mk-env ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px} .mk-env li{display:flex;justify-content:space-between;gap:8px} .mk-env li em{font-style:normal;color:var(--muted);white-space:nowrap}
+  .mk-env .arq{border:0;background:none;color:var(--muted);cursor:pointer;padding:0} .mk-env .arq svg{width:17px;height:17px}
+  .mk-dest{max-height:270px;overflow:auto;border-radius:14px;background:var(--bg);padding:6px}
+  .mk-dest .lj{font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--muted);margin:8px 6px 4px;display:flex;justify-content:space-between;align-items:center}
+  .mk-dest .lj button{border:0;background:none;color:var(--red);font:800 11px inherit;font-family:inherit;cursor:pointer}
+  .mk-dest label{display:flex;align-items:center;gap:10px;padding:8px 8px;border-radius:10px;font-size:14px;cursor:pointer;color:var(--ink)}
+  .mk-dest label small{color:var(--muted);font-size:11.5px;margin-left:auto}
+  .mk-dest input{width:18px;height:18px;accent-color:var(--red)}
+  .mk-tipo{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .mk-tipo button{border:2px solid #E3DFD8;background:var(--card);border-radius:16px;padding:12px;font-family:inherit;text-align:left;cursor:pointer;color:var(--ink)}
+  .mk-tipo button b{display:block;font-size:15px} .mk-tipo button small{color:var(--muted);font-size:11.5px}
+  .mk-tipo button.on{border-color:var(--red);background:#FFF5F5} body.escuro .mk-tipo button{border-color:#34343A} body.escuro .mk-tipo button.on{background:#3A1214;border-color:#FF6B70}
+  .mk-prod{display:grid;gap:8px}
+  .mk-p{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:16px;padding:10px 12px}
+  .mk-p .g{flex:1;min-width:0} .mk-p b{display:block;font-size:13.5px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mk-p small{font-size:12px;color:var(--muted)} .mk-p small s{margin-right:4px} .mk-p small em{font-style:normal;color:var(--red);font-weight:800}
+  .mk-p button{border:0;background:none;color:var(--muted);cursor:pointer} .mk-p button svg{width:18px;height:18px}
+  .mk-add{display:flex;gap:8px;margin:0 0 10px}
+  .mk-add .ex-busca{flex:1;min-width:0;margin:0;box-sizing:border-box}
+  .mk-add > button{flex:none;width:50px;border:0;border-radius:18px;background:var(--red);color:#fff;display:grid;place-items:center;cursor:pointer}
+  .mk-add > button svg{width:22px;height:22px}
+  .mk-sug{display:grid;gap:6px;margin:-4px 0 12px}
+  .mk-sug button{display:flex;justify-content:space-between;gap:10px;text-align:left;border:0;background:var(--card);border-radius:14px;padding:11px 12px;font-family:inherit;font-size:13.5px;cursor:pointer;color:var(--ink)}
+  .mk-sug button small{color:var(--muted);white-space:nowrap} .mk-sug button.med{opacity:.5}
+  .mk-promo{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;border:1.5px dashed #D8D2C9;background:none;border-radius:16px;padding:12px;font:800 14px inherit;font-family:inherit;color:var(--ink);cursor:pointer;margin:0 0 12px}
+  .mk-promo svg{width:18px;height:18px;color:var(--red)}
+  .mk-pl{display:grid;gap:6px;max-height:52vh;overflow:auto}
+  .mk-pl label{display:flex;align-items:center;gap:10px;padding:10px;border-radius:12px;background:var(--bg);font-size:13.5px;cursor:pointer}
+  .mk-pl label .g{flex:1;min-width:0} .mk-pl label small{display:block;color:var(--muted);font-size:12px}
+  .mk-pl input{width:18px;height:18px;accent-color:var(--red)}
+  .mk-vazio2{font-size:13px;color:var(--muted);text-align:center;padding:10px}
+</style>`);
+NOVAS.push("viewMkt");
+document.querySelector(".app").insertAdjacentHTML("beforeend", `<main id="viewMkt" class="hidden">
+  <div class="h-top"><button class="rbtn js-menu" aria-label="Abrir menu">${svg("menu")}</button></div>
+  <div class="r-tit"><small id="mkSm">MARKETING</small><h1>Marketing</h1><p id="mkSub"></p></div>
+  <button class="ex-add" id="mkNovo" style="display:none">${svg("mais")}Novo lembrete ou tarefa</button>
+  <div class="ex-seg" id="mkSeg"></div>
+  <div id="mkCorpo"></div>
+</main>`);
+const hojeISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Fortaleza" });
+function avSit(a){
+  if (a.feito_em) return ["feita", "Feita " + quandoRel(a.feito_em)];
+  if (!a.prazo) return ["sem", "Sem prazo"];
+  const d = Math.round((new Date(a.prazo + "T12:00:00") - new Date(hojeISO() + "T12:00:00")) / 864e5);
+  if (d < 0) return ["atrasada", `Atrasada ${-d} ${-d === 1 ? "dia" : "dias"}`];
+  if (d === 0) return ["hoje", "Vence hoje"];
+  if (d === 1) return ["amanha", "Vence amanhã"];
+  const sem = new Date(a.prazo + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" }).replace(".", "");
+  return [d <= 3 ? "perto" : "ok", `Até ${sem}`];
+}
+const avPend = () => { const I = (AVS && AVS.itens) || []; return { t: I.filter(a => a.tipo === "tarefa" && !a.feito_em).length, l: I.filter(a => a.tipo === "lembrete" && !a.lido_em).length }; };
+async function carregaAv(){
+  if (!SESSION) return null;
+  try{ AVS = await rpc("av_meus", { p_token: SESSION.token }); }catch(e){ return null; }
+  pintaAvHome(); badgeMkt(); return AVS;
+}
+async function abreMkt(aba){
+  show("viewMkt"); if (aba) mkAba = aba;
+  document.getElementById("mkSub").textContent = "Carregando…";
+  await carregaAv(); if (FUN.avisar && mkAba === "enviados") await carregaEnv();
+  desenhaMkt();
+}
+async function carregaEnv(){ try{ AVENV = await rpc("av_enviados", { p_token: SESSION.token }) || []; }catch(e){ AVENV = []; toast(msgErro(e)); } }
+function desenhaMkt(){
+  const p = avPend(), podeCriar = !!(AVS && AVS.pode_criar) || FUN.avisar;
+  document.getElementById("mkNovo").style.display = podeCriar ? "" : "none";
+  document.getElementById("mkSub").textContent = p.t || p.l ? [p.t ? `${p.t} ${p.t === 1 ? "tarefa pendente" : "tarefas pendentes"}` : "", p.l ? `${p.l} ${p.l === 1 ? "lembrete novo" : "lembretes novos"}` : ""].filter(Boolean).join(" · ") : "Tudo em dia por aqui ✨";
+  const abas = [["tarefas", "Tarefas", p.t], ["lembretes", "Lembretes", p.l], ["posts", "Posts", 0]].concat(podeCriar ? [["enviados", "Enviados", 0]] : []);
+  if (!abas.some(a => a[0] === mkAba)) mkAba = "tarefas";
+  const seg = document.getElementById("mkSeg");
+  seg.innerHTML = abas.map(([k, t, n]) => `<button class="${mkAba === k ? "on" : ""}" data-mka="${k}">${t}${n ? `<span class="ex-badge">${n}</span>` : ""}</button>`).join("");
+  seg.querySelectorAll("[data-mka]").forEach(b => b.onclick = async () => { mkAba = b.dataset.mka; if (mkAba === "enviados"){ await carregaEnv(); } desenhaMkt(); });
+  const C = document.getElementById("mkCorpo"), I = (AVS && AVS.itens) || [];
+  if (mkAba === "tarefas"){
+    const T = I.filter(a => a.tipo === "tarefa");
+    C.innerHTML = T.length ? `<div class="mk-pins">${T.map(a => { const [k, txt] = avSit(a);
+      return `<div class="mk-pin ${k}"><span class="tach">${svg("pin")}</span><h4>${esc(a.titulo)}</h4>${a.texto ? `<p>${esc(a.texto)}</p>` : ""}
+        <div class="mk-meta"><span class="mk-chip ${k}">${txt}</span><span>${esc(primeiroNome(a.autor))} pediu · ${quandoRel(a.criado_em)}</span></div>
+        ${a.feito_em ? `<button class="mk-ok des" data-avd="${a.id}">Desfazer</button>` : `<button class="mk-ok" data-avf="${a.id}">${svg("ok")}Marcar como feita</button>`}</div>`; }).join("")}</div>`
+      : `<div class="ex-vazio">${svg("pin")}Nenhuma tarefa para você agora.</div>`;
+  } else if (mkAba === "lembretes"){
+    const L = I.filter(a => a.tipo === "lembrete");
+    C.innerHTML = L.length ? `<div class="ex-lista">${L.map(a => `<div class="mk-lem ${a.lido_em ? "lido" : "novo"}"><span class="ic">${svg("sino")}</span><div class="g"><b>${esc(a.titulo)}</b>${a.texto ? `<p>${esc(a.texto)}</p>` : ""}
+        <small>${esc(primeiroNome(a.autor))} · ${quandoRel(a.criado_em)}${a.prazo ? " · para " + dataBRc(a.prazo) : ""}</small>${a.lido_em ? "" : `<button data-avl="${a.id}">Ok, entendi</button>`}</div></div>`).join("")}</div>`
+      : `<div class="ex-vazio">${svg("sino")}Nenhum lembrete novo.</div>`;
+  } else if (mkAba === "enviados"){
+    const E = AVENV || [];
+    C.innerHTML = E.length ? `<div class="ex-lista">${E.map(a => { const D = a.dest || [], ok = D.filter(d => a.tipo === "tarefa" ? d.feito_em : d.lido_em).length, [k, txt] = avSit({ prazo: a.prazo });
+      return `<div class="mk-env"><div class="t"><span class="mk-chip ${a.tipo === "tarefa" ? k : "sem"}">${a.tipo === "tarefa" ? "📌 " + txt : "🔔 Lembrete"}</span><b>${esc(a.titulo)}</b>${a.meu || ehAdm() ? `<button class="arq" data-ava="${a.id}" aria-label="Arquivar">${svg("lixo")}</button>` : ""}</div>
+        <div class="mk-bar"><i style="width:${D.length ? Math.round(ok / D.length * 100) : 0}%"></i></div>
+        <small>${ok} de ${D.length} ${a.tipo === "tarefa" ? (ok === 1 ? "fez" : "fizeram") : (ok === 1 ? "leu" : "leram")}${a.meu ? "" : " · enviado por " + esc(primeiroNome(a.autor))} · ${quandoRel(a.criado_em)}</small>
+        <details><summary>Ver quem</summary><ul>${D.map(d => `<li><span>${(a.tipo === "tarefa" ? d.feito_em : d.lido_em) ? "✅" : "⏳"} ${esc(d.nome)}</span><em>${esc(d.loja)}</em></li>`).join("")}</ul></details></div>`; }).join("")}</div>`
+      : `<div class="ex-vazio">${svg("enviar")}Você ainda não mandou lembretes nem tarefas.</div>`;
+  } else desenhaMkPosts(C);
+  const marca = async (id, acao) => { try{ await rpc("av_marcar", { p_token: SESSION.token, p_id: id, p_acao: acao }); await carregaAv(); desenhaMkt(); if (acao === "feito") toast("Tarefa concluída ✅"); }catch(e){ toast(msgErro(e)); } };
+  C.querySelectorAll("[data-avf]").forEach(b => b.onclick = () => marca(+b.dataset.avf, "feito"));
+  C.querySelectorAll("[data-avd]").forEach(b => b.onclick = () => marca(+b.dataset.avd, "desfazer"));
+  C.querySelectorAll("[data-avl]").forEach(b => b.onclick = () => marca(+b.dataset.avl, "lido"));
+  C.querySelectorAll("[data-ava]").forEach(b => b.onclick = () => confirmBox("Arquivar este aviso? Ele some da tela de todo mundo.", async () => {
+    try{ await rpc("av_arquivar", { p_token: SESSION.token, p_id: +b.dataset.ava }); await carregaEnv(); desenhaMkt(); }catch(e){ toast(msgErro(e)); } }, { yes: "Arquivar" }));
+}
+document.getElementById("mkNovo").onclick = () => avNovo();
+async function avNovo(){
+  let tipo = "tarefa", D = [], sel = new Set(), busca = "";
+  const ov = folha(`<span class="tag y">Novo aviso</span>
+    <div class="mk-tipo" style="margin-top:14px"><button data-t="tarefa"><b>📌 Tarefa</b><small>Fica fixada até a pessoa marcar como feita</small></button><button data-t="lembrete"><b>🔔 Lembrete</b><small>Um recado para ler</small></button></div>
+    <div class="ex-f" style="margin-top:12px"><label>Título *<input id="naTit" maxlength="120" placeholder="Ex.: Arrumar a gôndola de protetor solar"></label>
+    <label>Detalhes<textarea id="naTxt" maxlength="600" placeholder="Opcional"></textarea></label>
+    <label id="naPzL">Prazo<input id="naPz" type="date" min="${hojeISO()}"></label></div>
+    <div class="vf-sec" style="display:flex;justify-content:space-between">PARA QUEM <span id="naCnt" style="color:var(--red)"></span></div>
+    <label class="ex-busca" style="margin:0 0 8px;background:var(--bg)">${svg("lupa")}<input id="naBusca" placeholder="Buscar pessoa" autocomplete="off"></label>
+    <div class="mk-dest" id="naDest"><div class="mk-vazio2">Carregando…</div></div>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="naNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="naOk" style="font-size:15px;padding:12px">${svg("enviar")}Enviar</button></div>`);
+  const q = s => ov.querySelector(s);
+  const pt = () => { ov.querySelectorAll(".mk-tipo button").forEach(b => b.classList.toggle("on", b.dataset.t === tipo)); q("#naPzL").firstChild.textContent = tipo === "tarefa" ? "Prazo" : "Para o dia (opcional)"; };
+  ov.querySelectorAll(".mk-tipo button").forEach(b => b.onclick = () => { tipo = b.dataset.t; pt(); }); pt();
+  q("#naNo").onclick = () => ov.remove();
+  const pinta = () => {
+    const nq = normEx(busca), V = D.filter(d => !nq || normEx(d.nome + " " + d.loja).includes(nq)), lojas = [...new Set(V.map(d => d.loja))];
+    q("#naDest").innerHTML = V.length ? (lojas.length > 1 && !nq ? `<div class="lj"><span>TODOS (${D.length})</span><button data-all="1">${D.every(d => sel.has(d.id)) ? "Desmarcar" : "Marcar"} todos</button></div>` : "") +
+      lojas.map(l => { const P = V.filter(d => d.loja === l), todos = P.every(d => sel.has(d.id));
+        return `<div class="lj"><span>${esc((l || "SEM LOJA").toUpperCase())}</span><button data-lj="${esc(l)}">${todos ? "Desmarcar" : "Loja inteira"}</button></div>` +
+          P.map(d => `<label><input type="checkbox" data-id="${d.id}" ${sel.has(d.id) ? "checked" : ""}>${esc(d.nome)}<small>${d.perfil === "gerente" ? "gerente" : ""}</small></label>`).join(""); }).join("")
+      : `<div class="mk-vazio2">Ninguém encontrado.</div>`;
+    q("#naCnt").textContent = sel.size ? `${sel.size} ${sel.size === 1 ? "pessoa" : "pessoas"}` : "";
+    q("#naDest").querySelectorAll("[data-id]").forEach(c => c.onchange = () => { c.checked ? sel.add(+c.dataset.id) : sel.delete(+c.dataset.id); q("#naCnt").textContent = sel.size ? `${sel.size} ${sel.size === 1 ? "pessoa" : "pessoas"}` : ""; });
+    q("#naDest").querySelectorAll("[data-lj]").forEach(b => b.onclick = () => { const P = V.filter(d => d.loja === b.dataset.lj), todos = P.every(d => sel.has(d.id)); P.forEach(d => todos ? sel.delete(d.id) : sel.add(d.id)); pinta(); });
+    q("#naDest").querySelectorAll("[data-all]").forEach(b => b.onclick = () => { const todos = D.every(d => sel.has(d.id)); D.forEach(d => todos ? sel.delete(d.id) : sel.add(d.id)); pinta(); });
+  };
+  q("#naBusca").oninput = e => { busca = e.target.value; pinta(); };
+  try{ D = await rpc("av_destinatarios", { p_token: SESSION.token }) || []; }catch(e){ toast(msgErro(e)); }
+  if (q("#naDest")) pinta();
+  q("#naOk").onclick = async () => {
+    const tit = q("#naTit").value.trim(); if (tit.length < 3){ toast("Escreva o título."); return; }
+    if (!sel.size){ toast("Escolha para quem vai."); return; }
+    const b = q("#naOk"); b.disabled = true;
+    try{ const r = await rpc("av_criar", { p_token: SESSION.token, p_tipo: tipo, p_titulo: tit, p_texto: q("#naTxt").value, p_prazo: q("#naPz").value || null, p_dest: [...sel] });
+      ov.remove(); toast(`${tipo === "tarefa" ? "Tarefa" : "Lembrete"} enviado para ${r.enviados} ${r.enviados === 1 ? "pessoa" : "pessoas"}.`); mkAba = "enviados"; abreMkt(); }
+    catch(e){ b.disabled = false; toast(msgErro(e)); }
+  };
+}
+/* ----- aba Posts: monta a lista de produtos e abre o gerador ----- */
+const mkSalva = () => lsSet(LS_MKP, MKP);
+function mkDoItem(it){ const p = precoAtual(it); return { k: normCode(String(it.c)) || String(it.c), c: String(it.c).replace(/\D/g, ""), d: it.d, p, de: isPromo(it) && it.p > p ? it.p : null }; }
+function mkAdd(o){
+  if (postEhMed({ k: o.k, snap: { d: o.d } })){ toast("Medicamento não pode ser anunciado nas redes sociais."); return false; }
+  if (MKP.some(x => x.k === o.k)){ toast("Esse produto já está na lista."); return false; }
+  if (o.p == null){ toast("Produto sem preço na base."); return false; }
+  MKP.push(o); mkSalva(); return true;
+}
+function desenhaMkPosts(C){
+  C.innerHTML = `<div class="mk-add"><label class="ex-busca">${svg("lupa")}<input id="mkBusca" placeholder="Buscar produto pelo nome ou código" autocomplete="off"></label><button id="mkCam" aria-label="Ler código de barras">${svg("scan")}</button></div>
+    <div class="mk-sug" id="mkSug"></div>
+    <button class="mk-promo" id="mkPromo">${svg("promo")}Escolher das promoções ativas</button>
+    <div class="vf-sec" style="display:flex;justify-content:space-between">PRODUTOS DO POST <span>${MKP.length ? `<a href="#" id="mkLimpa" style="color:var(--red);text-decoration:none">Limpar</a>` : ""}</span></div>
+    <div class="mk-prod">${MKP.length ? MKP.map((x, i) => `<div class="mk-p"><div class="g"><b>${esc(titCase(x.d))}</b><small>${x.de ? `<s>${fmt(x.de)}</s>` : ""}<em>${fmt(x.p)}</em></small></div><button data-mkx="${i}" aria-label="Tirar">${svg("xis")}</button></div>`).join("")
+      : `<div class="ex-vazio" style="padding:18px">${svg("post")}Busque, leia o código ou escolha das promoções.<br><small>Medicamentos não entram.</small></div>`}</div>
+    <button class="ex-add" id="mkCriar" style="margin-top:14px" ${MKP.length ? "" : "disabled"}>${postSvg(ICO.post)}Criar post${MKP.length ? ` com ${MKP.length} ${MKP.length === 1 ? "produto" : "produtos"}` : ""}</button>`;
+  const inp = C.querySelector("#mkBusca"), sug = C.querySelector("#mkSug");
+  const add = it => { if (mkAdd(mkDoItem(it))){ inp.value = ""; desenhaMkPosts(C); } };
+  inp.oninput = () => { const t = inp.value.trim(); if (t.length < 2){ sug.innerHTML = ""; return; }
+    const dg = t.replace(/\D/g, ""); let res = [];
+    if (dg.length >= 6 && dg.length === t.replace(/\s/g, "").length){ const it = prodPorCodigo(dg); if (it) res = [it]; } else { try{ res = searchName(t).slice(0, 8); }catch(e){} }
+    sug.innerHTML = res.map((it, i) => { const m = postEhMed({ k: normCode(String(it.c)), snap: { d: it.d } });
+      return `<button data-si="${i}" class="${m ? "med" : ""}"><span>${esc(titCase(it.d))}</span><small>${m ? "💊 remédio" : fmt(precoAtual(it))}</small></button>`; }).join("");
+    sug.querySelectorAll("[data-si]").forEach(b => b.onclick = () => add(res[+b.dataset.si])); };
+  C.querySelector("#mkCam").onclick = async () => { const c = await lerCodigo("Código do produto"); if (!c) return; const it = prodPorCodigo(c); if (it) add(it); else toast("Não achei esse código na base."); };
+  C.querySelector("#mkPromo").onclick = () => mkPromos(C);
+  const lp = C.querySelector("#mkLimpa"); if (lp) lp.onclick = e => { e.preventDefault(); MKP = []; mkSalva(); desenhaMkPosts(C); };
+  C.querySelectorAll("[data-mkx]").forEach(b => b.onclick = () => { MKP.splice(+b.dataset.mkx, 1); mkSalva(); desenhaMkPosts(C); });
+  C.querySelector("#mkCriar").onclick = () => { POST_FONTE = MKP.slice(); postAbre(); };
+}
+async function mkPromos(C){
+  const ov = folha(`<span class="tag y">Promoções ativas</span><p style="margin:10px 0;color:var(--muted);font-size:13px">Marque os produtos do post. Medicamentos não aparecem.</p>
+    <label class="ex-busca" style="margin:0 0 8px;background:var(--bg)">${svg("lupa")}<input id="mpB" placeholder="Filtrar" autocomplete="off"></label>
+    <div class="mk-pl" id="mpL"><div class="mk-vazio2">Carregando…</div></div>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="mpNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="mpOk" style="font-size:15px;padding:12px">Adicionar</button></div>`);
+  ov.querySelector("#mpNo").onclick = () => ov.remove();
+  let R = null; try{ R = await rpc("promocoes_ativas", { p_token: SESSION.token }); }catch(e){ toast(msgErro(e)); }
+  const vis = new Map();
+  ((R && R.tabloides) || []).forEach(t => (t.itens || []).forEach(i => { const k = normCode(String(i.c || i.k)) || String(i.k); if (vis.has(k) || i.por == null) return;
+    if (postEhMed({ k, snap: { d: i.d } })) return; vis.set(k, { k, c: String(i.c || i.k).replace(/\D/g, ""), d: i.d, p: Number(i.por), de: i.de != null && Number(i.de) > Number(i.por) ? Number(i.de) : null, tab: t.nome }); }));
+  const P = [...vis.values()], sel = new Set();
+  const pinta = f => { const nq = normEx(f || ""), V = P.filter(x => !nq || normEx(x.d).includes(nq));
+    ov.querySelector("#mpL").innerHTML = V.length ? V.map(x => `<label><input type="checkbox" data-k="${esc(x.k)}" ${sel.has(x.k) || MKP.some(m => m.k === x.k) ? "checked" : ""} ${MKP.some(m => m.k === x.k) ? "disabled" : ""}><span class="g">${esc(titCase(x.d))}<small>${x.de ? `<s>${fmt(x.de)}</s> ` : ""}<b style="color:var(--red)">${fmt(x.p)}</b> · ${esc(x.tab || "")}</small></span></label>`).join("")
+      : `<div class="mk-vazio2">${P.length ? "Nada com esse nome." : "Nenhuma promoção ativa (fora remédios)."}</div>`;
+    ov.querySelectorAll("#mpL [data-k]").forEach(c => c.onchange = () => c.checked ? sel.add(c.dataset.k) : sel.delete(c.dataset.k)); };
+  ov.querySelector("#mpB").oninput = e => pinta(e.target.value); pinta();
+  ov.querySelector("#mpOk").onclick = () => { P.filter(x => sel.has(x.k)).forEach(x => { if (!MKP.some(m => m.k === x.k)) MKP.push({ k: x.k, c: x.c, d: x.d, p: x.p, de: x.de }); }); mkSalva(); ov.remove(); desenhaMkPosts(C); if (sel.size) toast(`${sel.size} ${sel.size === 1 ? "produto adicionado" : "produtos adicionados"}.`); };
+}
+if (!ICO.post) ICO.post = '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/>';
+/* ----- tela inicial: pins pendentes e lembretes novos ----- */
+(function(){ const d = document.createElement("div"); d.id = "hAv"; const lado = document.querySelector("#hLado > div"); if (lado) lado.prepend(d); else document.getElementById("hCard").after(d); })();
+function pintaAvHome(){
+  const el = document.getElementById("hAv"); if (!el) return;
+  const I = ((AVS && AVS.itens) || []).filter(a => (a.tipo === "tarefa" && !a.feito_em) || (a.tipo === "lembrete" && !a.lido_em));
+  if (!SESSION || !I.length){ el.innerHTML = ""; return; }
+  const p = avPend();
+  el.innerHTML = `<div class="ex-home"><div class="cab"><span class="ic">${svg("pin")}</span><b>${[p.t ? `${p.t} ${p.t === 1 ? "tarefa" : "tarefas"}` : "", p.l ? `${p.l} ${p.l === 1 ? "lembrete" : "lembretes"}` : ""].filter(Boolean).join(" e ")} para você</b><span class="ex-badge">${I.length}</span></div>
+    ${I.slice(0, 3).map(a => { const [k, txt] = a.tipo === "tarefa" ? avSit(a) : ["sem", "lembrete"]; return `<div class="lin"><span>${a.tipo === "tarefa" ? "📌" : "🔔"} ${esc(a.titulo)}</span><small class="mk-chip ${k}" style="padding:2px 8px">${txt}</small></div>`; }).join("")}
+    <button class="ir" id="hAvIr">Abrir</button></div>`;
+  document.getElementById("hAvIr").onclick = () => irPara(p.t ? "mkt" : "mkt:lembretes");
+}
+function badgeMkt(){
+  const p = avPend(), n = p.t + p.l;
+  document.querySelectorAll('[data-ir="mkt"],[data-sbir="mkt"]').forEach(b => { let s = b.querySelector(".ex-badge"); if (!n){ if (s) s.remove(); return; } if (!s){ s = document.createElement("span"); s.className = "ex-badge"; b.appendChild(s); } s.textContent = n; });
+}
+/* ----- menu, sidebar e navegação ----- */
+const itensMenuMk = itensMenu;
+itensMenu = function(){ const I = itensMenuMk(), i = I.findIndex(x => x[0] === "enc"); I.splice(i + 1, 0, ["mkt", "mkt", "Marketing"]);
+  if (FUN.frota){ const j = I.findIndex(x => x[0] === "#" && x[2] === "CONTA"); I.splice(j < 0 ? I.length : j, 0, ["frota", "moto", "Veículos"]); } return I; };
+const gruposDeskMk = gruposDesk;
+gruposDesk = function(){ const G = gruposDeskMk(), a = G.find(g => g.k === "menu"); if (a){ const i = a.it.findIndex(x => x[0] === "enc"); a.it.splice(i < 0 ? a.it.length : i + 1, 0, ["mkt", "mkt", "Marketing"]); }
+  if (FUN.frota){ const g = G.find(g => g.k === "gestao"); if (g) g.it.push(["frota", "moto", "Veículos"]); else G.splice(G.length - 1, 0, { k: "frota", t: "MANUTENÇÃO", it: [["frota", "moto", "Veículos"]] }); }
+  return G; };
+const marcadoDeskMk = marcadoDesk;
+marcadoDesk = function(){ return atual === "viewMkt" ? "mkt" : atual === "viewFrota" ? "frota" : marcadoDeskMk(); };
+const desenhaGavetaMk = desenhaGaveta;
+desenhaGaveta = function(){ desenhaGavetaMk(); const nav = document.getElementById("gvNav"), mk = atual === "viewMkt" ? "mkt" : atual === "viewFrota" ? "frota" : null;
+  if (mk && nav) nav.querySelectorAll("[data-ir]").forEach(b => b.classList.toggle("on", b.dataset.ir === mk)); badgeMkt(); };
+const irParaMk = irPara;
+irPara = function(dest){
+  if (dest === "mkt" || String(dest).startsWith("mkt:") || dest === "frota"){ fechaGaveta(); setTimeout(() => dest === "frota" ? abreFrota() : abreMkt(String(dest).split(":")[1] || null), 180); return; }
+  return irParaMk(dest);
+};
+const extrasHomeMk = extrasHome;
+extrasHome = function(){ extrasHomeMk(); carregaFun().then(() => carregaFrotaHome()); carregaAv(); };
+setInterval(() => { if (SESSION && document.visibilityState === "visible") carregaAv().then(() => { if (atual === "viewMkt" && mkAba !== "posts") desenhaMkt(); }); }, 90000);
 
 /* ---------- ao entrar ---------- */
 const loginAnt = doLogin;
