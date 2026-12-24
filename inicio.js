@@ -4303,7 +4303,7 @@ function desenhaEsc(){
   lj.style.display = escEditor() && L.length > 1 ? "" : "none";
   lj.innerHTML = L.map(l => `<button class="${l === escLoja ? "on" : ""}" data-l="${esc(l)}">${esc(l)}</button>`).join("");
   lj.querySelectorAll("[data-l]").forEach(b => b.onclick = () => { escLoja = b.dataset.l; desenhaEsc(); });
-  const abas = [["pessoa", "Por pessoa"], ["hora", "Por horário"], ["tempo", "Linha do tempo"], ["dom", "Domingos"], ["ped", escEditor() ? "Pedidos" : "Meus pedidos", escEditor() ? pend : 0]];
+  const abas = [["pessoa", "Por pessoa"], ["mes", "Mês"], ["hora", "Por horário"], ["tempo", "Linha do tempo"], ["dom", "Domingos"]].concat(escEditor() ? [["fer", "Feriados", escFerQtd()]] : []).concat([["ped", escEditor() ? "Pedidos" : "Meus pedidos", escEditor() ? pend : 0]]);
   const seg = document.getElementById("esSeg");
   seg.innerHTML = abas.map(([k, t, n]) => `<button class="${escAba === k ? "on" : ""}" data-a="${k}">${t}${n ? `<span class="ex-badge">${n}</span>` : ""}</button>`).join("");
   seg.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { escAba = b.dataset.a; desenhaEsc(); });
@@ -4318,7 +4318,8 @@ function desenhaEsc(){
   if (!P.length && escAba !== "ped"){
     C.innerHTML = `<div class="ex-vazio">${svg("cal")}${escEditor() ? "Nenhuma escala neste mês.<br><small>Toque em “Importar planilha” e escolha o arquivo de horários (.md).</small>" : "O Pedro ainda não publicou a escala deste mês."}</div>`; return;
   }
-  ({ pessoa: escVerPessoa, hora: escVerHora, tempo: escVerTempo, dom: escVerDom, ped: escVerPed })[escAba](C);
+  ({ pessoa: escVerPessoa, mes: escVerMes, hora: escVerHora, tempo: escVerTempo, dom: escVerDom, fer: escVerFeriados, ped: escVerPed }[escAba] || escVerPessoa)(C);
+  const ab = seg.querySelector("button.on"); if (ab) seg.scrollLeft = ab.offsetLeft - seg.clientWidth / 2 + ab.offsetWidth / 2;
 }
 /* --- grade por pessoa --- */
 function escCelula(p, wd){
@@ -5353,6 +5354,349 @@ escFuros = function(loja){
   ESC_FER.filter(f => f.loja === loja).forEach(f => F.push({ g: "media", t: `${f.apelido} de férias (${fePeriodo(f)})`, x: `São ${feDias(f)} dias fora. A grade da semana não mostra isso: confira quem cobre os horários dela nesses dias.`, acao: null }));
   return F;
 };
+
+/* ===== Troca de horário entre colaboradores ===== */
+Object.assign(ERROS, {
+  TROCA_SEM_ESCALA: "Você ainda não está na escala desse mês. Fale com o Pedro.",
+  TROCA_COLEGA: "Essa pessoa não está na escala da sua loja nesse dia.",
+  TROCA_DIA: "Nesse dia um dos dois está de férias ou sem horário definido. Não dá para trocar.",
+  TROCA_IGUAL: "Vocês dois já têm o mesmo horário nesse dia.",
+  TROCA_DATA: "Escolha um dia de hoje em diante (e o dia da volta diferente do primeiro).",
+  TROCA_REPETIDA: "Você já pediu essa troca. Aguarde a resposta.",
+  TROCA_NAO_ACHEI: "Esse pedido já foi respondido ou cancelado.",
+  SO_TROCA: "Só o Pedro, o Romeu e o Filipe aprovam trocas."
+});
+let TR_MINHAS = [], TR_LISTA = null;
+(() => { const st = document.createElement("style"); st.textContent = `
+  .tr-dias{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none} .tr-dias::-webkit-scrollbar{display:none}
+  .tr-dias button{flex:0 0 auto;border:0;border-radius:14px;background:var(--bg);padding:8px 10px;min-width:66px;font:800 12px/1.3 inherit;font-family:inherit;color:var(--ink);cursor:pointer;text-align:center}
+  .tr-dias button small{display:block;font-weight:700;font-size:10.5px;color:var(--muted)} .tr-dias button.on{background:var(--ink);color:var(--card)} .tr-dias button.on small{color:inherit;opacity:.8}
+  .tr-col{display:grid;gap:8px} .tr-col button{display:flex;align-items:center;gap:10px;border:0;border-radius:14px;background:var(--bg);padding:10px 12px;text-align:left;font-family:inherit;color:var(--ink);cursor:pointer}
+  .tr-col button b{font-size:14.5px;flex:1} .tr-col button span{font-size:12px;font-weight:800;color:var(--muted);text-align:right}
+  .tr-col button.on{box-shadow:0 0 0 2px var(--red) inset;background:#FDE3E1} body.escuro .tr-col button.on{background:#3A1214}
+  .tr-col button:disabled{opacity:.4;cursor:default}
+  .tr-prev{background:var(--bg);border-radius:16px;padding:12px;margin-top:12px;font-size:13.5px}
+  .tr-prev .l{display:grid;grid-template-columns:76px 1fr auto 1fr;gap:6px;align-items:center;padding:5px 0}
+  .tr-prev .l b{font-size:13.5px} .tr-prev .l s{color:var(--muted)} .tr-prev .l em{font-style:normal;font-weight:900;color:#0C7A3A}
+  .tr-prev h4{margin:0 0 4px;font-size:11px;letter-spacing:.06em;color:var(--muted)}
+  .tr-card{background:var(--bg);border-radius:18px;padding:12px 14px;margin-top:10px}
+  .tr-card .cab{display:flex;justify-content:space-between;gap:8px;align-items:center} .tr-card .cab b{font-size:15px}
+  .tr-st{font-size:10.5px;font-weight:900;letter-spacing:.05em;border-radius:8px;padding:3px 7px}
+  .tr-st.pendente{background:#FFF0C2;color:#6B4500} .tr-st.aprovada{background:#DCF5E5;color:#0C5A2A} .tr-st.recusada,.tr-st.cancelada{background:#FDE3E1;color:#A50E13}
+  .tr-home{display:flex;align-items:center;gap:10px;width:100%;border:0;border-radius:16px;background:#FFF0C2;color:#5A4500;padding:12px 14px;margin:0 0 12px;font:800 14px inherit;font-family:inherit;cursor:pointer;text-align:left}
+  .tr-home span{flex:1} .tr-home b{background:#E0A100;color:#fff;border-radius:10px;padding:2px 8px}
+  .es-home .tr-bt{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin-top:8px;border:0;background:none;color:var(--red);font:800 14px inherit;font-family:inherit;cursor:pointer;padding:6px}
+  .es-home .tr-bt svg{width:18px;height:18px;flex:0 0 auto}
+  .tr-meu{font-size:12.5px;margin-top:8px;padding:8px 10px;border-radius:12px;background:var(--bg)}
+`; document.head.appendChild(st); })();
+
+const trHor = d => !d ? "—" : d.tipo === "trab" ? d.s.map(x => `${x[0]}–${x[1]}`).join(" · ") : d.tipo === "ferias" ? "Férias" : d.tipo === "vazio" ? "Sem horário" : d.tipo === "dom_def" ? "Domingo a definir" : "Folga";
+const trCurto = d => !d ? "—" : d.tipo === "trab" ? `${d.s[0][0].replace(":00", "h")}–${d.s[d.s.length - 1][1].replace(":00", "h")}` : trHor(d);
+const trDiaTxt = iso => `${ESC_DCURTO[new Date(iso + "T12:00:00").getDay()]} ${escDdMm(iso)}`;
+const trStTxt = { pendente: "AGUARDANDO", aprovada: "APROVADA", recusada: "RECUSADA", cancelada: "CANCELADA" };
+async function trCarregaMinhas(){ if (!SESSION) return; try{ TR_MINHAS = await rpc("troca_minhas", { p_token: SESSION.token }) || []; }catch(e){ TR_MINHAS = []; } }
+async function trCarregaLista(){ if (!SESSION || !(FUN && FUN.troca)) return; try{ TR_LISTA = await rpc("troca_lista", { p_token: SESSION.token }); }catch(e){ TR_LISTA = null; } }
+
+/* ---------- pedir troca (colaborador) ---------- */
+function trPedir(){
+  const hoje = escHojeISO(), D = []; for (let i = 0; i < 21; i++){ const x = new Date(hoje + "T12:00:00"); x.setDate(x.getDate() + i); D.push(escISO(x)); }
+  let d1 = null, d2 = null, col = null, op1 = null, op2 = null, volta = false;
+  const ov = folha(`<span class="tag y">🔁 Trocar horário</span>
+    <p style="font-size:13px;color:var(--muted);margin:10px 2px 0">Combine primeiro com o colega. Depois peça aqui: o Pedro, o Romeu ou o Filipe aprovam e a escala muda sozinha.</p>
+    <div class="vf-sec">1. QUAL DIA?</div><div class="tr-dias" id="trD1">${D.map(iso => { const m = escMeuDia(iso); return `<button data-d="${iso}">${trDiaTxt(iso)}<small>${m ? esc(trCurto(m.tipo === "trab" ? m : { tipo: m.tipo === "dom_def" ? "dom_def" : "folga" })) : "…"}</small></button>`; }).join("")}</div>
+    <div id="trC"></div><div id="trV"></div><div id="trP"></div>
+    <div class="ex-f" style="margin-top:12px"><label>Motivo (opcional)<input id="trM" maxlength="200" placeholder="Ex.: consulta médica"></label></div>
+    <label style="display:flex;gap:10px;align-items:center;margin:12px 2px 0;font-size:14px"><input type="checkbox" id="trOk" style="width:18px;height:18px;accent-color:var(--red)"><span id="trOkT">Já combinei com o colega</span></label>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="trNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="trEnv" style="font-size:15px;padding:12px">${svg("enviar")}Pedir troca</button></div>`);
+  const q = s => ov.querySelector(s);
+  const prev = () => {
+    if (!col || !op1){ q("#trP").innerHTML = ""; return; }
+    const c1 = op1.colegas.find(x => x.chave === col), c2 = volta && op2 ? op2.colegas.find(x => x.chave === col) : null;
+    const lin = (iso, eu, ele) => `<div class="l"><b>${trDiaTxt(iso)}</b><span><s>${esc(trCurto(eu))}</s></span><span>→</span><em>${esc(trCurto(ele))}</em></div>`;
+    const lin2 = (iso, eu, ele) => `<div class="l"><b>${trDiaTxt(iso)}</b><span><s>${esc(trCurto(ele))}</s></span><span>→</span><em>${esc(trCurto(eu))}</em></div>`;
+    q("#trP").innerHTML = `<div class="tr-prev"><h4>COMO FICA PARA VOCÊ</h4>${lin(d1, op1.eu.dia, c1.dia)}${c2 ? lin(d2, op2.eu.dia, c2.dia) : ""}
+      <h4 style="margin-top:8px">PARA ${esc(c1.apelido.toUpperCase())}</h4>${lin2(d1, op1.eu.dia, c1.dia)}${c2 ? lin2(d2, op2.eu.dia, c2.dia) : ""}</div>`;
+    const ruins = [[d1, op1.eu.dia, c1.dia]].concat(c2 ? [[d2, op2.eu.dia, c2.dia]] : []).filter(([, a, b]) => ["ferias", "vazio", "dom_def"].includes(a.tipo) || ["ferias", "vazio", "dom_def"].includes(b.tipo));
+    if (ruins.length) q("#trP").insertAdjacentHTML("beforeend", `<div class="es-alerta" style="background:#FDE3E1;color:#A50E13;margin-top:8px">${trDiaTxt(ruins[0][0])}: um dos dois está de férias ou sem horário. Escolha outro dia.</div>`);
+    q("#trOkT").textContent = `Já combinei com ${c1.apelido}`;
+  };
+  const pintaVolta = async () => {
+    if (!col){ q("#trV").innerHTML = ""; return; }
+    q("#trV").innerHTML = `<label style="display:flex;gap:10px;align-items:center;margin:14px 2px 0;font-size:14px"><input type="checkbox" id="trVc" ${volta ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--red)">Destrocar em outro dia (ex.: troca de folga)</label>
+      ${volta ? `<div class="vf-sec">3. DIA DA VOLTA</div><div class="tr-dias" id="trD2">${D.filter(x => x !== d1).map(iso => `<button data-d="${iso}" class="${iso === d2 ? "on" : ""}">${trDiaTxt(iso)}</button>`).join("")}</div>` : ""}`;
+    q("#trVc").onchange = () => { volta = q("#trVc").checked; if (!volta){ d2 = null; op2 = null; } pintaVolta(); prev(); };
+    if (volta) q("#trD2").querySelectorAll("[data-d]").forEach(b => b.onclick = async () => { d2 = b.dataset.d; q("#trD2").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+      try{ op2 = await rpc("troca_opcoes", { p_token: SESSION.token, p_data: d2 }); }catch(e){ op2 = null; toast(msgErro(e)); } prev(); });
+  };
+  q("#trD1").querySelectorAll("[data-d]").forEach(b => b.onclick = async () => {
+    d1 = b.dataset.d; col = null; q("#trD1").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+    q("#trC").innerHTML = `<div class="mk-vazio2" style="margin-top:12px">Carregando…</div>`; q("#trV").innerHTML = ""; q("#trP").innerHTML = "";
+    try{ op1 = await rpc("troca_opcoes", { p_token: SESSION.token, p_data: d1 }); }catch(e){ q("#trC").innerHTML = ""; return toast(msgErro(e)); }
+    const eu = op1.eu.dia, igual = c => c.dia.tipo === eu.tipo && JSON.stringify(c.dia.s || null) === JSON.stringify(eu.s || null);
+    const ruim = c => ["ferias", "vazio", "dom_def"].includes(c.dia.tipo) || igual(c);
+    q("#trC").innerHTML = `<div class="vf-sec">2. COM QUEM? <span style="font-weight:700;letter-spacing:0">· você: ${esc(trHor(eu))}</span></div>
+      <div class="tr-col">${op1.colegas.map(c => `<button data-c="${esc(c.chave)}" ${ruim(c) || ["ferias", "vazio", "dom_def"].includes(eu.tipo) ? "disabled" : ""}><b>${esc(c.apelido)}</b><span>${esc(trHor(c.dia))}${igual(c) ? "<br>mesmo horário" : ""}</span></button>`).join("")}</div>`;
+    q("#trC").querySelectorAll("[data-c]").forEach(x => x.onclick = () => { col = x.dataset.c; q("#trC").querySelectorAll("[data-c]").forEach(y => y.classList.toggle("on", y === x)); pintaVolta(); prev(); });
+  });
+  q("#trNo").onclick = () => ov.remove();
+  q("#trEnv").onclick = async () => {
+    if (!d1) return toast("Escolha o dia."); if (!col) return toast("Escolha com quem vai trocar.");
+    if (volta && !d2) return toast("Escolha o dia da volta, ou desmarque essa opção.");
+    if (!q("#trOk").checked) return toast("Combine antes com o colega e marque a caixinha.");
+    const bt = q("#trEnv"); bt.disabled = true;
+    try{ await rpc("troca_pedir", { p_token: SESSION.token, p_colega: col, p_data1: d1, p_data2: volta ? d2 : null, p_motivo: q("#trM").value });
+      ov.remove(); toast("Pedido enviado para o Pedro, o Romeu e o Filipe."); await trCarregaMinhas(); pintaEscHome(); }
+    catch(e){ bt.disabled = false; toast(msgErro(e)); }
+  };
+}
+
+/* ---------- cartão de uma troca ---------- */
+function trCard(t, modo){
+  const hoje = escHojeISO();
+  const dias = (t.dias || []).map(x => `<div class="l"><b>${trDiaTxt(x.data)}</b><span>${esc(t.sol)}: <s>${esc(trCurto(x.sol))}</s> → <em>${esc(trCurto(x.colega))}</em></span></div>
+      <div class="l"><b></b><span>${esc(t.colega)}: <s>${esc(trCurto(x.colega))}</s> → <em>${esc(trCurto(x.sol))}</em></span></div>`).join("");
+  return `<div class="tr-card"><div class="cab"><b>${esc(t.sol)} ⇄ ${esc(t.colega)}</b><span class="tr-st ${t.status}">${trStTxt[t.status]}</span></div>
+    <div style="font-size:12.5px;color:var(--muted);margin-top:2px">${esc(t.loja)} · ${trDiaTxt(t.data1)}${t.data2 ? " e " + trDiaTxt(t.data2) : ""} · pedido ${quandoRel(t.criado_em)}</div>
+    ${dias ? `<div class="tr-prev" style="margin-top:8px;background:var(--card)">${dias.replace(/class="l"/g, 'class="l" style="grid-template-columns:76px 1fr"')}</div>` : ""}
+    ${t.motivo ? `<div style="font-size:13px;margin-top:6px">💬 ${esc(t.motivo)}</div>` : ""}
+    ${t.resposta ? `<div style="font-size:13px;margin-top:6px">↩️ ${esc(t.resposta)}</div>` : ""}
+    ${t.status !== "pendente" && t.resolvido_por ? `<div style="font-size:12px;color:var(--muted);margin-top:4px">${t.status === "aprovada" ? "Aprovada" : "Recusada"} por ${esc(primeiroNome(t.resolvido_por))}</div>` : ""}
+    ${modo === "aprovar" && t.status === "pendente" ? `<div class="row" style="margin-top:10px"><button class="bigbtn btn-ghost" data-tr-no="${t.id}" style="font-size:14px;padding:10px">Recusar</button><button class="bigbtn btn-red" data-tr-ok="${t.id}" style="font-size:14px;padding:10px">✓ Aprovar</button></div>` : ""}
+    ${modo === "meu" && t.status === "pendente" && t.eu_pedi ? `<button data-tr-can="${t.id}" style="border:0;background:none;color:var(--red);font:800 13px inherit;font-family:inherit;cursor:pointer;padding:8px 0 0">Cancelar pedido</button>` : ""}
+  </div>`;
+}
+
+/* ---------- aprovar (Pedro, Romeu, Filipe) ---------- */
+async function trAprovarFolha(){
+  await trCarregaLista();
+  if (!TR_LISTA) return toast("Não consegui abrir as trocas.");
+  let aba = "pend";
+  const ov = folha(`<span class="tag y">🔁 Trocas de horário</span><div class="pd-seg" id="trAb" style="margin-top:12px"><button data-a="pend">Para aprovar</button><button data-a="feitas">Respondidas</button></div><div id="trL"></div>
+    <button class="bigbtn btn-ghost" id="trX" style="font-size:15px;padding:12px;margin-top:14px">Fechar</button>`);
+  const q = s => ov.querySelector(s);
+  const pinta = () => {
+    q("#trAb").querySelectorAll("button").forEach(b => { b.classList.toggle("on", b.dataset.a === aba); if (b.dataset.a === "pend") b.innerHTML = `Para aprovar${TR_LISTA.pendentes.length ? `<span class="ex-badge">${TR_LISTA.pendentes.length}</span>` : ""}`; });
+    const L = aba === "pend" ? TR_LISTA.pendentes : TR_LISTA.feitas;
+    q("#trL").innerHTML = L.length ? L.map(t => trCard(t, "aprovar")).join("") : `<div class="mk-vazio2" style="margin-top:12px">${aba === "pend" ? "Nenhuma troca esperando." : "Nenhuma troca respondida ainda."}</div>`;
+    q("#trL").querySelectorAll("[data-tr-ok]").forEach(b => b.onclick = () => resp(+b.dataset.trOk, true));
+    q("#trL").querySelectorAll("[data-tr-no]").forEach(b => b.onclick = () => resp(+b.dataset.trNo, false));
+  };
+  const resp = (id, ok) => {
+    const t = TR_LISTA.pendentes.find(x => x.id === id);
+    const o2 = folha(`<span class="tag y">${ok ? "Aprovar" : "Recusar"} troca</span><p style="font-size:14px;margin:12px 2px 0"><b>${esc(t.sol)} ⇄ ${esc(t.colega)}</b> · ${trDiaTxt(t.data1)}${t.data2 ? " e " + trDiaTxt(t.data2) : ""}</p>
+      ${ok ? `<p style="font-size:13px;color:var(--muted);margin:6px 2px 0">A escala dos dois muda sozinha nesses dias.</p>` : ""}
+      <div class="ex-f" style="margin-top:12px"><label>Recado para eles (opcional)<input id="trR" maxlength="200" placeholder="${ok ? "Ex.: Ok, combinado" : "Ex.: Nesse dia não dá, a loja fica descoberta"}"></label></div>
+      <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="trRn" style="font-size:15px;padding:12px">Voltar</button><button class="bigbtn btn-red" id="trRo" style="font-size:15px;padding:12px">${ok ? "✓ Aprovar" : "Recusar"}</button></div>`);
+    o2.querySelector("#trRn").onclick = () => o2.remove();
+    o2.querySelector("#trRo").onclick = async () => { const b = o2.querySelector("#trRo"); b.disabled = true;
+      try{ await rpc("troca_responder", { p_token: SESSION.token, p_id: id, p_aprovar: ok, p_resposta: o2.querySelector("#trR").value });
+        o2.remove(); toast(ok ? "Troca aprovada. A escala já foi mudada." : "Troca recusada."); await trCarregaLista(); pinta(); trPintaHomeAprov();
+        if (typeof ESC !== "undefined" && ESC && ESC.mes && document.getElementById("esCorpo")){ await carregaEsc(ESC.mes); desenhaEsc(); } }
+      catch(e){ b.disabled = false; toast(msgErro(e)); } };
+  };
+  q("#trAb").querySelectorAll("button").forEach(b => b.onclick = () => { aba = b.dataset.a; pinta(); });
+  q("#trX").onclick = () => ov.remove();
+  pinta();
+}
+
+/* ---------- tela inicial ---------- */
+function trPintaHomeAprov(){
+  const home = document.querySelector("#viewHome"); if (!home) return;
+  let el = document.getElementById("trAprovHome");
+  const n = TR_LISTA && TR_LISTA.pendentes ? TR_LISTA.pendentes.length : 0;
+  if (!n){ if (el) el.remove(); return; }
+  if (!el){ el = document.createElement("button"); el.id = "trAprovHome"; el.className = "tr-home"; const ola = home.querySelector(".h-ola"); if (!ola) return; ola.after(el); el.onclick = trAprovarFolha; }
+  el.innerHTML = `🔁 <span>Trocas de horário esperando aprovação</span><b>${n}</b>`;
+}
+const _pintaEscHomeOrigT = pintaEscHome;
+pintaEscHome = function(){
+  _pintaEscHomeOrigT();
+  const box = document.querySelector("#hEsc .es-home"); if (!box) return;
+  const hoje = escHojeISO(), ver = box.querySelector("#esMinha");
+  const meus = (TR_MINHAS || []).filter(t => t.status === "pendente" || (t.status !== "cancelada" && (t.data2 || t.data1) >= hoje && new Date(t.resolvido_em || t.criado_em) > Date.now() - 3 * 864e5));
+  const linhas = meus.slice(0, 3).map(t => `<div class="tr-meu"><span class="tr-st ${t.status}">${trStTxt[t.status]}</span> Troca com <b>${esc(t.eu_pedi ? t.colega : t.sol)}</b> · ${trDiaTxt(t.data1)}${t.data2 ? " e " + trDiaTxt(t.data2) : ""}</div>`).join("");
+  if (ver && !box.querySelector(".tr-bt")){ ver.insertAdjacentHTML("afterend", `<button class="tr-bt" id="trBt">${svg("troca") || "🔁"}Trocar horário com um colega</button>${linhas}`); box.querySelector("#trBt").onclick = trPedir; }
+};
+const _carregaEscHomeOrigT = carregaEscHome;
+carregaEscHome = async function(){ await Promise.all([trCarregaMinhas(), trCarregaLista()]); const r = await _carregaEscHomeOrigT(); trPintaHomeAprov(); return r; };
+
+/* ---------- Minha escala: lista das trocas ---------- */
+const _escMinhaFolhaOrigT = escMinhaFolha;
+escMinhaFolha = async function(){
+  const r = await _escMinhaFolhaOrigT();
+  const ov = [...document.querySelectorAll(".overlay")].pop(); if (!ov || !TR_MINHAS.length) return r;
+  const alvo = ov.querySelector(".es-mm"); if (!alvo) return r;
+  alvo.insertAdjacentHTML("beforebegin", `<div class="vf-sec">MINHAS TROCAS</div>${TR_MINHAS.slice(0, 5).map(t => trCard(Object.assign({}, t, { dias: null }), "meu")).join("")}<div class="vf-sec">DIA A DIA</div>`);
+  ov.querySelectorAll("[data-tr-can]").forEach(b => b.onclick = async () => { try{ await rpc("troca_cancelar", { p_token: SESSION.token, p_id: +b.dataset.trCan }); toast("Pedido cancelado."); ov.remove(); await trCarregaMinhas(); pintaEscHome(); }catch(e){ toast(msgErro(e)); } });
+  return r;
+};
+
+/* ---------- menu de quem aprova ---------- */
+const itensMenuTr = itensMenu;
+itensMenu = function(){ const I = itensMenuTr(); if (FUN && FUN.troca){ const i = I.findIndex(x => x[0] === "escala"); I.splice(i < 0 ? I.length : i + 1, 0, ["trocas", "troca", "Trocas de horário"]); } return I; };
+const gruposDeskTr = gruposDesk;
+gruposDesk = function(){ const G = gruposDeskTr(); if (FUN && FUN.troca){ const a = G.find(g => g.k === "menu"); if (a){ const i = a.it.findIndex(x => x[0] === "escala"); a.it.splice(i < 0 ? a.it.length : i + 1, 0, ["trocas", "troca", "Trocas de horário"]); } } return G; };
+const irParaTr = irPara;
+irPara = function(dest){ if (dest === "trocas"){ fechaGaveta(); setTimeout(trAprovarFolha, 180); return; } return irParaTr(dest); };
+setInterval(async () => { if (SESSION && FUN && FUN.troca && document.visibilityState === "visible"){ await trCarregaLista(); trPintaHomeAprov(); } }, 90000);
+
+/* ===== Escala: feriados (horário especial que passa por cima da escala do dia) + aba Mês ===== */
+(() => { const st = document.createElement("style"); st.textContent = `
+  .fr-l{display:grid;gap:10px}
+  .fr-i{background:var(--card);border-radius:20px;padding:14px;cursor:pointer}
+  .fr-i .cab{display:flex;align-items:center;gap:10px} .fr-i .cab b{font-size:16px;flex:1} .fr-i .dt{font-size:12px;font-weight:900;letter-spacing:.05em;color:#7C3AED}
+  .fr-i .gr{font-size:13px;margin-top:6px;color:var(--ink)} .fr-i .gr span{color:var(--muted)}
+  .fr-add{display:block;width:100%;border:1.5px dashed #C4B5FD;background:none;border-radius:18px;padding:14px;font:800 14px inherit;font-family:inherit;color:#6D28D9;cursor:pointer}
+  .fr-g{background:var(--bg);border-radius:18px;padding:12px;margin-top:10px}
+  .fr-g .top{display:flex;align-items:center;gap:8px} .fr-g .top b{flex:1;font-size:13px;letter-spacing:.04em}
+  .fr-h{display:flex;align-items:center;gap:8px;width:100%;border:0;border-radius:12px;background:var(--card);padding:10px 12px;font:800 14px inherit;font-family:inherit;color:var(--ink);cursor:pointer;margin-top:8px;text-align:left}
+  .fr-h span{flex:1}
+  .fr-pp{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .fr-pp button{border:0;border-radius:10px;padding:7px 10px;background:var(--card);font:800 12.5px inherit;font-family:inherit;color:var(--ink);cursor:pointer}
+  .fr-pp button.on{background:#7C3AED;color:#fff} .fr-pp button:disabled{opacity:.35;cursor:default}
+  .fr-x{border:0;background:none;color:var(--red);font:800 12px inherit;font-family:inherit;cursor:pointer}
+  .es-c.feriado{background:#EDE7FF !important;color:#4C1D95 !important} body.escuro .es-c.feriado{background:#251A4A !important;color:#CDBFFF !important}
+  /* calendário do mês */
+  .ms-cab{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px} .ms-cab span{text-align:center;font-size:10.5px;font-weight:900;letter-spacing:.06em;color:var(--muted)}
+  .ms-g{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+  .ms-d{position:relative;border:0;border-radius:12px;background:var(--card);min-height:70px;padding:5px 4px 4px;font-family:inherit;color:var(--ink);cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:2px;overflow:hidden}
+  .ms-d.vz{background:none;cursor:default} .ms-d .n{font-size:13px;font-weight:900} .ms-d .q{font-size:10.5px;font-weight:800;color:var(--muted)}
+  .ms-d .q b{color:var(--ink);font-size:12.5px}
+  .ms-d .tg{font-size:9.5px;font-weight:900;border-radius:6px;padding:1px 4px;align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ms-d .tg.fe{background:#EDE7FF;color:#5B21B6} .ms-d .tg.fr{background:#E0F2FE;color:#075985} .ms-d .tg.tr{background:#FFF0C2;color:#6B4500}
+  .ms-d.dom{background:#FFF9E0} body.escuro .ms-d.dom{background:#2A2500}
+  .ms-d.hoje{box-shadow:0 0 0 2px var(--red) inset} .ms-d.feriado{background:#F3EEFF} body.escuro .ms-d.feriado{background:#1E1638}
+  .ms-d.pouco .q b{color:var(--red)}
+  .ms-bar{height:4px;border-radius:2px;background:var(--bg);margin-top:auto;overflow:hidden} .ms-bar i{display:block;height:100%;background:#16A34A;border-radius:2px}
+  .ms-leg{display:flex;flex-wrap:wrap;gap:10px;font-size:11.5px;color:var(--muted);margin:10px 2px 0} .ms-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+  .ms-p{display:grid;gap:6px} .ms-p .l{display:flex;align-items:center;gap:10px;background:var(--bg);border-radius:12px;padding:9px 12px}
+  .ms-p .l b{flex:1;font-size:14px} .ms-p .l span{font-size:12.5px;font-weight:800;text-align:right} .ms-p .l.fo span{color:var(--muted)} .ms-p .l.ed{cursor:pointer}
+`; document.head.appendChild(st); })();
+
+const FR_NACIONAIS = { "01-01": "Confraternização Universal", "04-21": "Tiradentes", "05-01": "Dia do Trabalho", "09-07": "Independência", "10-12": "Nossa Senhora Aparecida", "11-02": "Finados", "11-15": "Proclamação da República", "11-20": "Consciência Negra", "12-25": "Natal" };
+const frDefs = loja => ((ESC.regras.feriados || {})[loja || escLoja]) || {};
+function escFerQtd(){ try{ return Object.keys(frDefs(escLoja)).filter(k => k.startsWith(ESC.mes)).length; }catch(e){ return 0; } }
+const frHor = s => s ? s.map(x => `${x[0]}–${x[1]}`).join(" · ") : "Folga";
+
+/* ---------- aba Feriados ---------- */
+function escVerFeriados(C){
+  const F = Object.entries(frDefs(escLoja)).filter(([iso]) => iso.startsWith(ESC.mes)).sort();
+  const P = escPessoasDa(escLoja), nome = k => (P.find(p => p.chave === k) || { apelido: "?" }).apelido;
+  C.innerHTML = `<div class="fr-l">${F.map(([iso, f]) => `<div class="fr-i" data-fr="${iso}"><div class="cab"><b>⭐ ${esc(f.nome)}</b><span class="dt">${ESC_DCURTO[new Date(iso + "T12:00:00").getDay()].toUpperCase()} ${escDdMm(iso)}</span></div>
+      ${f.grupos.map(g => `<div class="gr">${esc(frHor(g.s))} <span>· ${g.chaves.length === P.length ? "todos" : g.chaves.map(nome).map(esc).join(", ")}</span></div>`).join("")}
+      <div class="gr"><span>Quem não foi escolhido: ${f.resto === "normal" ? "escala normal" : "folga"}</span></div></div>`).join("")}
+    <button class="fr-add" id="frNovo">+ Horário de feriado</button></div>
+    <p style="font-size:12.5px;color:var(--muted);margin:10px 4px 0">O horário do feriado passa por cima da escala só naquele dia, para ${esc(escLoja)}. Aparece para o colaborador na tela inicial, em Minha escala e no ponto.</p>`;
+  C.querySelector("#frNovo").onclick = () => frEditar(null);
+  C.querySelectorAll("[data-fr]").forEach(el => el.onclick = () => frEditar(el.dataset.fr));
+}
+
+function frEditar(isoEd){
+  const loja = escLoja, P = escPessoasDa(loja), D = escDiasDoMes(ESC.mes), defs = frDefs(loja);
+  const sug = () => { const h = escHojeISO(); return D.find(d => d >= h && FR_NACIONAIS[d.slice(5)] && !defs[d]) || D.find(d => d >= h) || D[0]; };
+  let iso = isoEd || sug(), ant = isoEd ? JSON.parse(JSON.stringify(defs[isoEd])) : null;
+  let nm = ant ? ant.nome : (FR_NACIONAIS[iso.slice(5)] || ""), resto = ant ? ant.resto : "folga";
+  let G = ant ? ant.grupos : [{ s: (ESC.regras.domingo || {})[loja] || [["07:00", "12:00", "Loja"]], chaves: P.map(p => p.chave), modo: "todos" }];
+  G.forEach(g => { if (!g.modo) g.modo = g.chaves.length === P.length ? "todos" : g.chaves.length === 1 ? "um" : "alguns"; });
+  const ov = folha(`<span class="tag y">⭐ ${isoEd ? "Feriado" : "Horário de feriado"} · ${esc(loja)}</span>
+    <div class="row" style="margin-top:14px;gap:10px"><div class="ex-f" style="flex:0 0 46%"><label>Dia<input type="date" id="frD" value="${iso}" min="${D[0]}" max="${D[D.length - 1]}" ${isoEd ? "disabled" : ""}></label></div>
+      <div class="ex-f" style="flex:1"><label>Nome<input id="frN" maxlength="40" value="${esc(nm)}" placeholder="Ex.: Natal"></label></div></div>
+    <div id="frGs"></div>
+    <button class="fr-add" id="frMais" style="margin-top:10px;padding:10px;font-size:13px">+ Outro horário (outro grupo de pessoas)</button>
+    <div class="vf-sec">QUEM NÃO FOI ESCOLHIDO</div><div class="pd-seg" id="frR"><button data-r="folga">Folga</button><button data-r="normal">Escala normal</button></div>
+    <div class="row" style="margin-top:16px"><button class="bigbtn btn-ghost" id="frNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="frOk" style="font-size:15px;padding:12px">Salvar feriado</button></div>
+    ${isoEd ? `<button id="frDel" style="display:block;width:100%;margin-top:12px;border:0;background:none;color:var(--red);font:800 14px inherit;font-family:inherit;cursor:pointer;padding:10px">Tirar este feriado (volta a escala normal)</button>` : ""}`);
+  const q = s => ov.querySelector(s);
+  const usados = gi => new Set(G.flatMap((g, i) => i === gi ? [] : g.chaves));
+  const pinta = () => {
+    q("#frR").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.r === resto));
+    q("#frGs").innerHTML = G.map((g, i) => { const U = usados(i);
+      return `<div class="fr-g"><div class="top"><b>${G.length > 1 ? `GRUPO ${i + 1}` : "QUEM TRABALHA"}</b>${G.length > 1 ? `<button class="fr-x" data-gx="${i}">Tirar grupo</button>` : ""}</div>
+        <div class="pd-seg" style="margin-top:8px" data-gm="${i}"><button data-m="todos">Todos</button><button data-m="alguns">Alguns</button><button data-m="um">Só um</button></div>
+        ${g.modo === "todos" ? `<div style="font-size:12.5px;color:var(--muted);margin:8px 2px 0">${P.filter(p => !U.has(p.chave)).length} pessoas de ${esc(loja)}</div>`
+          : `<div class="fr-pp" data-gp="${i}">${P.map(p => `<button data-k="${esc(p.chave)}" class="${g.chaves.includes(p.chave) ? "on" : ""}" ${U.has(p.chave) ? "disabled" : ""}>${esc(p.apelido)}</button>`).join("")}</div>`}
+        <button class="fr-h" data-gh="${i}">🕘 <span>${esc(frHor(g.s))}${g.s ? ` <small style="color:var(--muted)">(${escDur(escTotal(g.s))})</small>` : ""}</span>Mudar ›</button></div>`; }).join("");
+    G.forEach((g, i) => q(`[data-gm="${i}"]`).querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.m === g.modo)));
+    q("#frGs").querySelectorAll("[data-gm]").forEach(el => el.querySelectorAll("button").forEach(b => b.onclick = () => { const g = G[+el.dataset.gm], U = usados(+el.dataset.gm), era = g.modo; g.modo = b.dataset.m;
+      g.chaves = g.modo === "todos" ? P.filter(p => !U.has(p.chave)).map(p => p.chave) : era === "todos" ? [] : g.modo === "um" ? g.chaves.slice(0, 1) : g.chaves; pinta(); }));
+    q("#frGs").querySelectorAll("[data-gp]").forEach(el => el.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { const g = G[+el.dataset.gp], k = b.dataset.k;
+      if (g.modo === "um") g.chaves = [k]; else g.chaves = g.chaves.includes(k) ? g.chaves.filter(x => x !== k) : g.chaves.concat(k); pinta(); }));
+    q("#frGs").querySelectorAll("[data-gh]").forEach(b => b.onclick = () => { const g = G[+b.dataset.gh];
+      escEditarSegs({ titulo: `Horário no feriado${G.length > 1 ? " · grupo " + (+b.dataset.gh + 1) : ""}`, segs: g.s || [["07:00", "12:00", "Loja"]], folga: !g.s, podeFolga: true, salvar: async segs => { g.s = segs; pinta(); } }); });
+    q("#frGs").querySelectorAll("[data-gx]").forEach(b => b.onclick = () => { G.splice(+b.dataset.gx, 1); pinta(); });
+  };
+  q("#frD").onchange = () => { iso = q("#frD").value; if (!q("#frN").value.trim() && FR_NACIONAIS[iso.slice(5)]) q("#frN").value = FR_NACIONAIS[iso.slice(5)]; };
+  q("#frMais").onclick = () => { const U = usados(-1); G.forEach(g => { if (g.modo === "todos") g.modo = "alguns"; }); G.push({ s: [["13:00", "18:00", "Loja"]], chaves: [], modo: "alguns" }); void U; pinta(); };
+  q("#frR").querySelectorAll("button").forEach(b => b.onclick = () => { resto = b.dataset.r; pinta(); });
+  q("#frNo").onclick = () => ov.remove();
+  q("#frOk").onclick = async () => {
+    iso = q("#frD").value; nm = q("#frN").value.trim();
+    if (!iso || !iso.startsWith(ESC.mes)) return toast(`Escolha um dia de ${escMesNome(ESC.mes)}.`);
+    if (!nm) return toast("Escreva o nome do feriado.");
+    if (!isoEd && defs[iso]) return toast("Esse dia já tem feriado. Toque nele na lista para mudar.");
+    const grupos = G.map(g => ({ s: g.s, chaves: g.chaves.slice() })).filter(g => g.chaves.length);
+    if (!grupos.length) return toast("Escolha quem trabalha no feriado.");
+    const bt = q("#frOk"); bt.disabled = true;
+    try{ await frAplica(loja, iso, { nome: nm, resto, grupos }); ov.remove(); toast(`Feriado salvo: ${nm} (${escDdMm(iso)}).`); escAba = "fer"; desenhaEsc(); }
+    catch(e){ bt.disabled = false; toast(msgErro(e)); }
+  };
+  if (isoEd) q("#frDel").onclick = async () => { const b = q("#frDel"); if (!b.dataset.ok){ b.dataset.ok = "1"; b.textContent = "Toque de novo para confirmar"; return; }
+    try{ await frAplica(loja, isoEd, null); ov.remove(); toast("Feriado tirado. Vale a escala normal."); desenhaEsc(); }catch(e){ toast(msgErro(e)); } };
+  pinta();
+}
+
+/* grava o feriado nas datas de cada pessoa da loja (def = null tira) */
+async function frAplica(loja, iso, def){
+  const P = escPessoasDa(loja), wd = new Date(iso + "T12:00:00").getDay(), mud = [];
+  P.forEach(p => {
+    const antes = JSON.stringify(p.datas[iso] || null), x = p.datas[iso];
+    const g = def && def.grupos.find(g => g.chaves.includes(p.chave));
+    if (g) p.datas[iso] = g.s ? { trab: true, s: g.s, dom: wd === 0, feriado: def.nome, motivo: def.nome } : { folga: true, feriado: def.nome, motivo: `Feriado · ${def.nome}` };
+    else if (def && def.resto === "folga") p.datas[iso] = { folga: true, feriado: def.nome, motivo: `Feriado · ${def.nome}` };
+    else if (x && x.feriado) delete p.datas[iso];
+    if (JSON.stringify(p.datas[iso] || null) !== antes) mud.push(p);
+  });
+  for (let i = 0; i < mud.length; i += 6) await Promise.all(mud.slice(i, i + 6).map(escSalvaP));
+  const F = Object.assign({}, ESC.regras.feriados || {}), L = Object.assign({}, F[loja] || {});
+  if (def) L[iso] = def; else delete L[iso];
+  F[loja] = L; ESC.regras.feriados = F;
+  await rpc("esc_salvar_regras", { p_token: SESSION.token, p_mes: ESC.mes, p_regras: ESC.regras });
+}
+
+/* ---------- aba Mês (calendário com o mês inteiro) ---------- */
+function escVerMes(C){
+  const P = escPessoasDa(escLoja), D = escDiasDoMes(ESC.mes), hoje = escHojeISO(), FD = frDefs(escLoja);
+  const off = (new Date(D[0] + "T12:00:00").getDay() + 6) % 7; // semana começa na segunda
+  const info = iso => { let t = 0, fe = 0, tr = 0; P.forEach(p => { const d = escDia(p, iso, ESC.regras); if (d.tipo === "trab" || d.tipo === "dom_def") t++; if (d.ferias) fe++; const x = p.datas[iso]; if (x && x.troca) tr++; }); return { t, fe, tr: tr / 2 }; };
+  const I = D.map(info), mx = Math.max(1, ...I.map(x => x.t)), media = I.filter((x, i) => new Date(D[i] + "T12:00:00").getDay() !== 0).reduce((a, x) => a + x.t, 0) / Math.max(1, I.filter((x, i) => new Date(D[i] + "T12:00:00").getDay() !== 0).length);
+  C.innerHTML = `<div style="background:var(--card);border-radius:20px;padding:10px">
+    <div class="ms-cab">${["SEG", "TER", "QUA", "QUI", "SEX", "SÁB", "DOM"].map(x => `<span>${x}</span>`).join("")}</div>
+    <div class="ms-g">${Array.from({ length: off }, () => `<div class="ms-d vz"></div>`).join("")}${D.map((iso, i) => { const wd = new Date(iso + "T12:00:00").getDay(), x = I[i], f = FD[iso];
+      return `<button class="ms-d ${wd === 0 ? "dom" : ""} ${iso === hoje ? "hoje" : ""} ${f ? "feriado" : ""} ${wd !== 0 && x.t < media * 0.7 ? "pouco" : ""}" data-iso="${iso}">
+        <span class="n">${+iso.slice(8)}</span><span class="q"><b>${x.t}</b> trab.</span>
+        ${f ? `<span class="tg fe">⭐ ${esc(f.nome)}</span>` : ""}${x.fe ? `<span class="tg fr">🏖️ ${x.fe}</span>` : ""}${x.tr ? `<span class="tg tr">🔁 ${x.tr}</span>` : ""}
+        <span class="ms-bar"><i style="width:${Math.round(x.t / mx * 100)}%"></i></span></button>`; }).join("")}</div></div>
+    <div class="ms-leg"><span><b style="color:var(--ink)">nº</b> = pessoas trabalhando</span><span><i style="background:#EDE7FF"></i>Feriado</span><span><i style="background:#E0F2FE"></i>Férias</span><span><i style="background:#FFF0C2"></i>Troca</span><span><i style="background:#FFF9E0"></i>Domingo</span><span style="color:var(--red)">vermelho = pouca gente</span></div>
+    <p style="font-size:12.5px;color:var(--muted);margin:8px 4px 0">Toque num dia para ver quem trabalha e em que horário${escEditor() ? ", e mudar só aquele dia" : ""}.</p>`;
+  C.querySelectorAll("[data-iso]").forEach(b => b.onclick = () => escMesDia(b.dataset.iso));
+}
+function escMesDia(iso){
+  const P = escPessoasDa(escLoja), wd = new Date(iso + "T12:00:00").getDay(), f = frDefs(escLoja)[iso];
+  const L = P.map(p => ({ p, d: escDia(p, iso, ESC.regras) })).sort((a, b) => ((a.d.tipo === "trab" ? 0 : 1) - (b.d.tipo === "trab" ? 0 : 1)) || (a.d.s && b.d.s ? escMin(a.d.s[0][0]) - escMin(b.d.s[0][0]) : 0) || a.p.ordem - b.p.ordem);
+  const tx = d => d.tipo === "trab" ? frHor(d.s) : d.tipo === "dom_def" ? "Domingo · a definir" : d.motivo === "Folga da semana" ? "Folga" : d.motivo === "Sem horário na escala" ? "Sem horário" : (d.motivo || "Folga");
+  const ov = folha(`<span class="tag y">${ESC_DIAS[wd]} ${escDdMm(iso)} · ${esc(escLoja)}</span>${f ? `<div class="ec-guia" style="margin:12px 0 0;background:#EDE7FF;color:#4C1D95">⭐ <b>${esc(f.nome)}</b>: horário de feriado neste dia.</div>` : ""}
+    <div class="vf-sec">${L.filter(x => x.d.tipo === "trab").length} TRABALHANDO</div>
+    <div class="ms-p">${L.map(({ p, d }) => `<div class="l ${d.tipo === "trab" ? "" : "fo"} ${escEditor() ? "ed" : ""}" data-k="${esc(p.chave)}"><b>${esc(p.apelido)}</b><span>${esc(tx(d))}${(p.datas[iso] || {}).troca ? " 🔁" : ""}${d.ferias ? " 🏖️" : ""}</span></div>`).join("")}</div>
+    <button class="bigbtn btn-ghost" id="msX" style="font-size:15px;padding:12px;margin-top:14px">Fechar</button>`);
+  ov.querySelector("#msX").onclick = () => ov.remove();
+  if (escEditor()) ov.querySelectorAll("[data-k]").forEach(el => el.onclick = () => { const p = ESC.pessoas.find(x => x.chave === el.dataset.k), d = escDia(p, iso, ESC.regras);
+    if (d.ferias) return toast(`${p.apelido} está de férias nesse dia.`);
+    escEditarSegs({ titulo: `${p.apelido} · só ${ESC_DCURTO[wd]} ${escDdMm(iso)}`, segs: d.s || [], folga: d.tipo !== "trab", podeFolga: true,
+      salvar: async segs => { const x = p.datas[iso] || {}; p.datas[iso] = segs ? Object.assign({ trab: true, s: segs, dom: wd === 0 }, x.feriado ? { feriado: x.feriado, motivo: x.feriado } : {}) : Object.assign({ folga: true, motivo: x.feriado ? `Feriado · ${x.feriado}` : "Folga" }, x.feriado ? { feriado: x.feriado } : {});
+        await escSalvaP(p); ov.remove(); desenhaEsc(); escMesDia(iso); } }); });
+}
+
+/* ---------- célula roxa na grade quando o dia da semana tem feriado no mês: só o selo no cabeçalho ---------- */
 
 /* ===== PONTO: registro interno de presença (raio da loja + digital/Face ID ou senha + selfie opcional) ===== */
 ICO.digital = '<path d="M12 11v3a6 6 0 0 1-1.2 3.6"/><path d="M8.5 7.7A5 5 0 0 1 17 11v1.5M7 11a5 5 0 0 1 .3-1.7"/><path d="M14.5 14.5c0 2-.6 3.9-1.6 5.5M5 18a10 10 0 0 0 2-6 5 5 0 0 1 .2-1.5M4 7.5A9 9 0 0 1 20 11v1"/>';
