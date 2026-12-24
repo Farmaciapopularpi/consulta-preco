@@ -44,10 +44,10 @@ jobs:
       - name: Criar projeto Android
         run: npx cap add android
 
-      - name: Permissão de câmera e versão do app
+      - name: Permissões (câmera, localização, biometria) e versão do app
         run: |
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' "$M"
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <uses-feature android:name="android.hardware.location.gps" android:required="false" />\n    <uses-feature android:name="android.hardware.fingerprint" android:required="false" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' "$M"
           grep -n "permission\|feature" "$M"
           G=android/app/build.gradle
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/" "$G"
