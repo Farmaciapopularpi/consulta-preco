@@ -4145,7 +4145,7 @@ ICO.troca = '<path d="M4 8h13l-3-3M20 16H7l3 3"/>';
 ICO.pdf = '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M9.5 14h1.2a1.3 1.3 0 0 1 0 2.6H9.5V12M14 12v5M14 12h2M14 14.5h1.6"/>';
 ICO.link = '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>';
 Object.assign(ERROS, { SO_ESCALA: "Só quem cuida da escala pode mexer aqui.", ESC_MES: "Mês inválido.", ESC_PEDIDO_TEXTO: "Escreva o que precisa mudar." });
-const ESC_SETOR_COR = { Loja: "#D7141A", Online: "#2563EB", "Depósito": "#118A3E" };
+const ESC_SETOR_COR = { Loja: "#D7141A", Online: "#2563EB", "Depósito": "#118A3E", Entrega: "#C2410C" };
 const escMesHoje = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Fortaleza" }).slice(0, 7);
 const escHojeISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Fortaleza" });
 const escAgoraMin = () => { const t = new Date().toLocaleTimeString("pt-BR", { timeZone: "America/Fortaleza", hour12: false }).split(":"); return +t[0] * 60 + +t[1]; };
@@ -4340,7 +4340,7 @@ function escVerPessoa(C){
 }
 /* --- grade por horário (o formato da planilha) --- */
 let escSetorH = "Loja";
-function escSetoresDa(loja){ const S = new Set(); escPessoasDa(loja).forEach(p => [1, 2, 3, 4, 5, 6].forEach(d => ((p.semana[d] || {}).s || []).forEach(x => S.add(x[2])))); return ["Loja", "Online", "Depósito"].filter(s => S.has(s)); }
+function escSetoresDa(loja){ const S = new Set(); escPessoasDa(loja).forEach(p => [1, 2, 3, 4, 5, 6].forEach(d => ((p.semana[d] || {}).s || []).forEach(x => S.add(x[2])))); return ["Loja", "Online", "Depósito", "Entrega"].filter(s => S.has(s)); }
 function escFaixa(P, setor){ let a = 24, b = 0; P.forEach(p => [1, 2, 3, 4, 5, 6].forEach(d => { const H = escHorasDe((p.semana[d] || {}).s)[setor]; if (H) H.forEach(h => { a = Math.min(a, h); b = Math.max(b, h + 1); }); })); return a < b ? [a, b] : [7, 21]; }
 function escVerHora(C){
   const SS = escSetoresDa(escLoja); if (!SS.includes(escSetorH)) escSetorH = SS[0] || "Loja";
@@ -4463,7 +4463,7 @@ function escEditarSegs(o){
     if (folga){ q("#esSg").innerHTML = `<div class="mk-vazio2">Dia de folga.</div>`; return; }
     const t = segs.reduce((a, x) => a + Math.max(0, escMin(x[1]) - escMin(x[0])), 0);
     q("#esSg").innerHTML = `<div class="es-seg-ed">${segs.map((x, i) => `<div class="l"><input type="time" value="${x[0]}" data-i="${i}" data-k="0"><input type="time" value="${x[1]}" data-i="${i}" data-k="1">
-        <select data-i="${i}" data-k="2">${["Loja", "Online", "Depósito"].map(s => `<option value="${s}" ${x[2] === s ? "selected" : ""}>${s === "Loja" ? "Balcão" : s}</option>`).join("")}</select><button data-x="${i}" aria-label="Tirar turno">${svg("xis")}</button></div>`).join("")}</div>
+        <select data-i="${i}" data-k="2">${["Loja", "Online", "Depósito", "Entrega"].map(s => `<option value="${s}" ${x[2] === s ? "selected" : ""}>${s === "Loja" ? "Balcão" : s === "Entrega" ? "Entrega (moto)" : s}</option>`).join("")}</select><button data-x="${i}" aria-label="Tirar turno">${svg("xis")}</button></div>`).join("")}</div>
       <button class="es-dc add" id="esAdd" style="display:block;border:1.5px dashed #D8D2C9;background:none;border-radius:12px;padding:9px;font:800 13px inherit;font-family:inherit;color:var(--ink);cursor:pointer;width:100%;margin-top:8px">+ Turno</button>
       <div class="es-tot"><span>Entrada → saída, com intervalo</span><b class="${t !== 504 ? "ruim" : ""}">${escDur(t)}${t !== 504 ? " (jornada é 8h24)" : " ✓"}</b></div>`;
     q("#esSg").querySelectorAll("[data-i]").forEach(el => el.onchange = () => { segs[+el.dataset.i][+el.dataset.k] = el.value; pinta(); });
@@ -4736,7 +4736,7 @@ async function escGerarPdf(mod, lojas, quem){
     const P = escPessoasDa(loja); if (!P.length) continue;
     for (const setor of escSetoresDa(loja)){
       const [a, b] = escFaixa(P, setor), nomes = (d, h) => P.filter(p => { const S = escHorasDe((p.semana[d] || {}).s)[setor]; return S && S.has(h); }).map(p => p.apelido);
-      let y = pagina("QUADRO DE HORÁRIOS", `Filial ${loja}${setor !== "Loja" ? " · " + (setor === "Online" ? "Equipe online" : "Depósito") : ""} · ${mesTxt}`);
+      let y = pagina("QUADRO DE HORÁRIOS", `Filial ${loja}${setor !== "Loja" ? " · " + (setor === "Online" ? "Equipe online" : setor === "Entrega" ? "Entregas (motoboys)" : "Depósito") : ""} · ${mesTxt}`);
       const x0 = 10, wH = 24, wD = (W - 20 - wH) / 6, n = b - a + 1, rh = Math.min(10.5, (H - y - 16 - 9) / n), fs = Math.max(6.5, Math.min(8.5, rh * .85));
       cor("ink", "f"); doc.roundedRect(x0, y, W - 20, 9, 2, 2, "F"); doc.rect(x0, y + 4, W - 20, 5, "F"); cor([255, 255, 255]); fonte(8.5, "bold");
       T("HORÁRIO", x0 + 3, y + 6); [1, 2, 3, 4, 5, 6].forEach((d, i) => T(ESC_DIAS[d].toUpperCase(), x0 + wH + wD * i + wD / 2, y + 6, { align: "center" })); y += 9;
@@ -4867,7 +4867,7 @@ function escFurosFolha(){
         <small style="font-size:10.5px;font-weight:900;letter-spacing:.06em">${cor[f.g][2].toUpperCase()}</small><b style="display:block;font-size:14.5px;margin:2px 0">${esc(f.t)}</b><span style="font-size:13px;line-height:1.35;display:block">${esc(f.x)}</span><small style="font-weight:800;opacity:.8">Toque para resolver ›</small></button>`).join("")
       : `<div class="ex-vazio">✅ Nenhum furo encontrado nesta loja.</div>`}</div>
     <p style="font-size:11.5px;color:var(--muted);margin:10px 2px 0">Regras usadas: jornada de 8h24, intervalo de 1h a 2h quando passa de 6h, 11h de descanso entre um dia e outro e uma folga na semana de quem trabalha no domingo.</p>`);
-  ov.querySelectorAll("[data-i]").forEach(b => b.onclick = () => { const a = F[+b.dataset.i].acao; ov.remove();
+  ov.querySelectorAll("[data-i]").forEach(b => b.onclick = () => { const a = F[+b.dataset.i].acao; ov.remove(); if (!a) return;
     if (a.vin) return escVincularFolha();
     if (a.pessoa){ escAba = "pessoa"; desenhaEsc(); return escEditar(ESC.pessoas.find(p => p.chave === a.pessoa), a.d); }
     if (a.aba === "hora"){ escAba = "hora"; if (a.setor) escSetorH = a.setor; desenhaEsc(); return; }
@@ -5124,6 +5124,234 @@ escVerPessoa = function(C){
   const lg = C.querySelector(".es-leg"); if (lg) lg.insertAdjacentHTML("afterend", `<div class="ec-dica">Soltar o card no <b>nome</b> da pessoa preenche todos os dias vazios dela. Um horário da tabela também pode ser arrastado para outro dia.</div>`);
 };
 
+
+/* ===== Escala: acrescentar / editar / tirar pessoa (ex.: motoboys) + setor Entrega ===== */
+(() => { const st = document.createElement("style"); st.textContent = `
+  .ep-l{display:flex;gap:8px;flex-wrap:wrap} .ep-l button{border:0;border-radius:12px;padding:9px 12px;background:var(--bg);font:800 13px inherit;font-family:inherit;color:var(--ink);cursor:pointer}
+  .ep-l button.on{background:var(--ink);color:var(--card)}
+  .ep-mes{display:flex;gap:10px;align-items:center;margin:8px 2px 0;font-size:14px} .ep-mes input{width:18px;height:18px;accent-color:var(--red)}
+  .es-tab td:first-child.ep-ed{cursor:pointer} .es-tab td:first-child.ep-ed b::after{content:" ›";color:var(--muted);font-weight:700}
+`; document.head.appendChild(st); })();
+const escSlug = s => escNorm(s).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const escSemanaVazia = () => { const o = { 0: { folga: true } }; [1, 2, 3, 4, 5, 6].forEach(d => o[d] = { folga: true, vazio: true }); return o; };
+const escMesesDepois = () => (ESC.meses || []).filter(m => m > ESC.mes).sort();
+
+function escAddPessoa(){
+  let loja = escLoja || LOJAS[0];
+  const C = ESC.colaboradores || [], prox = escMesesDepois();
+  const lojaOk = (a, b) => escNorm(a).split(" ")[0] === escNorm(b).split(" ")[0];
+  const ov = folha(`<span class="tag y">Acrescentar pessoa na escala</span>
+    <p style="font-size:13px;color:var(--muted);margin:10px 2px 0">Para quem não veio na planilha, como os motoboys. A pessoa entra com os dias vazios para você arrastar os horários.</p>
+    <div class="ex-f" style="margin-top:12px"><label>Nome na escala<input id="epNome" maxlength="30" placeholder="Ex.: Ruan" autocomplete="off"></label></div>
+    <div class="vf-sec">LOJA</div><div class="ep-l" id="epLj">${LOJAS.map(l => `<button data-l="${esc(l)}">${esc(l)}</button>`).join("")}</div>
+    <div class="vf-sec">CADASTRO NO APP</div><div class="ex-f"><select id="epCad"></select></div>
+    <p style="font-size:12px;color:var(--muted);margin:6px 2px 0">Ligando ao cadastro, a pessoa vê a própria escala e pode bater o ponto.</p>
+    ${prox.length ? `<div class="vf-sec">TAMBÉM COLOCAR EM</div>${prox.map(m => `<label class="ep-mes"><input type="checkbox" data-m="${m}" checked>${escMesNome(m)}</label>`).join("")}` : ""}
+    <div class="row" style="margin-top:16px"><button class="bigbtn btn-ghost" id="epNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="epOk" style="font-size:15px;padding:12px">Acrescentar</button></div>`);
+  const q = s => ov.querySelector(s);
+  const sugere = () => { const n = escNorm(q("#epNome").value).split(" ")[0]; if (!n || q("#epCad").dataset.mexeu) return;
+    const c = C.find(c => lojaOk(c.loja, loja) && (escNorm(c.nome).split(" ")[0] === n || escNorm(c.usuario) === n)); q("#epCad").value = c ? c.id : ""; };
+  const pinta = () => {
+    q("#epLj").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.l === loja));
+    const ja = new Set(ESC.pessoas.map(p => p.colaborador_id).filter(Boolean));
+    q("#epCad").innerHTML = `<option value="">— ainda não tem cadastro —</option>` + C.filter(c => lojaOk(c.loja, loja) && !ja.has(c.id)).map(c => `<option value="${c.id}">${esc(c.nome)} (${esc(c.usuario)})</option>`).join("")
+      + `<optgroup label="Outras lojas">${C.filter(c => !lojaOk(c.loja, loja) && !ja.has(c.id)).map(c => `<option value="${c.id}">${esc(c.nome)} · ${esc(c.loja)}</option>`).join("")}</optgroup>`;
+    delete q("#epCad").dataset.mexeu; sugere();
+  };
+  q("#epLj").querySelectorAll("button").forEach(b => b.onclick = () => { loja = b.dataset.l; pinta(); });
+  q("#epNome").oninput = sugere; q("#epCad").onchange = () => q("#epCad").dataset.mexeu = "1";
+  q("#epNo").onclick = () => ov.remove();
+  q("#epOk").onclick = async () => {
+    const nome = q("#epNome").value.trim().replace(/\s+/g, " "); if (!nome) return toast("Escreva o nome.");
+    const chave = `${loja}|${escSlug(nome)}`;
+    if (ESC.pessoas.some(p => p.chave === chave || (p.loja === loja && escNorm(p.apelido) === escNorm(nome)))) return toast(`${nome} já está na escala de ${loja}.`);
+    const cid = q("#epCad").value ? +q("#epCad").value : null, meses = [ESC.mes, ...[...ov.querySelectorAll("[data-m]:checked")].map(x => x.dataset.m)];
+    const ordem = Math.max(-1, ...ESC.pessoas.filter(p => p.loja === loja).map(p => p.ordem || 0)) + 1;
+    const o = { chave, loja, apelido: nome, colaborador_id: cid, ordem, semana: escSemanaVazia(), datas: {} };
+    const bt = q("#epOk"); bt.disabled = true;
+    try{ for (const m of meses) await rpc("esc_salvar_pessoa", { p_token: SESSION.token, p_mes: m, p_pessoa: o });
+      ESC.pessoas.push(JSON.parse(JSON.stringify(o))); ov.remove(); escLoja = loja; escAba = "pessoa"; desenhaEsc();
+      toast(`${nome} entrou na escala de ${loja}${meses.length > 1 ? ` (${meses.length} meses)` : ""}.`); }
+    catch(e){ bt.disabled = false; toast(msgErro(e)); }
+  };
+  pinta(); setTimeout(() => q("#epNome").focus(), 250);
+}
+
+function escEditarPessoa(p){
+  const C = ESC.colaboradores || [], prox = escMesesDepois();
+  const ov = folha(`<span class="tag y">${esc(p.apelido)} · ${esc(p.loja)}</span>
+    <div class="ex-f" style="margin-top:12px"><label>Nome na escala<input id="epNome" maxlength="30" value="${esc(p.apelido)}"></label></div>
+    <div class="vf-sec">CADASTRO NO APP</div><div class="ex-f"><select id="epCad"><option value="">— ainda não tem cadastro —</option>${C.map(c => `<option value="${c.id}" ${c.id === p.colaborador_id ? "selected" : ""}>${esc(c.nome)} · ${esc(c.loja)}</option>`).join("")}</select></div>
+    <div class="row" style="margin-top:16px"><button class="bigbtn btn-ghost" id="epNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="epOk" style="font-size:15px;padding:12px">Salvar</button></div>
+    <button id="epTira" style="display:block;width:100%;margin-top:12px;border:0;background:none;color:var(--red);font:800 14px inherit;font-family:inherit;cursor:pointer;padding:10px">Tirar da escala de ${escMesNome(ESC.mes)}${prox.length ? " em diante" : ""}</button>`);
+  const q = s => ov.querySelector(s);
+  q("#epNo").onclick = () => ov.remove();
+  q("#epOk").onclick = async () => { const nome = q("#epNome").value.trim().replace(/\s+/g, " "); if (!nome) return toast("Escreva o nome.");
+    const antes = [p.apelido, p.colaborador_id]; p.apelido = nome; p.colaborador_id = q("#epCad").value ? +q("#epCad").value : null;
+    try{ await escSalvaP(p); ov.remove(); desenhaEsc(); toast("Salvo."); }catch(e){ [p.apelido, p.colaborador_id] = antes; toast(msgErro(e)); } };
+  q("#epTira").onclick = async () => {
+    const b = q("#epTira"); if (!b.dataset.ok){ b.dataset.ok = "1"; b.textContent = `Toque de novo para confirmar: tirar ${p.apelido}`; return; }
+    b.disabled = true;
+    try{ for (const m of [ESC.mes, ...prox]) await rpc("esc_excluir_pessoa", { p_token: SESSION.token, p_mes: m, p_chave: p.chave });
+      ESC.pessoas = ESC.pessoas.filter(x => x !== p); ov.remove(); desenhaEsc(); toast(`${p.apelido} saiu da escala.`); }
+    catch(e){ b.disabled = false; toast(msgErro(e)); }
+  };
+}
+
+/* botão na barra + toque no nome abre a edição */
+const _desenhaEscOrigP = desenhaEsc;
+desenhaEsc = function(){
+  _desenhaEscOrigP();
+  if (!escEditor()) return;
+  const bar = document.getElementById("esBar");
+  if (bar && !bar.querySelector("#esAddP")){
+    bar.insertAdjacentHTML("beforeend", `<button id="esAddP">${svg("mais") || "+"}Acrescentar pessoa</button>`);
+    bar.querySelector("#esAddP").onclick = escAddPessoa;
+  }
+  if (escAba === "pessoa") document.querySelectorAll("#esCorpo .es-tab tbody tr").forEach(tr => {
+    const c = tr.querySelector("[data-p]"), td = tr.firstElementChild; if (!c || !td) return;
+    td.classList.add("ep-ed"); td.onclick = () => { const p = ESC.pessoas.find(x => x.chave === c.dataset.p); if (p) escEditarPessoa(p); };
+  });
+};
+
+/* ===== Escala: férias ===== */
+let ESC_FER = [];        // férias que encostam no mês aberto na escala
+let ESC_FER_MINHA = [];  // férias da própria pessoa (tela inicial)
+Object.assign(ERROS, { FERIAS_DATAS: "Confira as datas: a volta não pode ser antes da saída.", FERIAS_LONGA: "Período muito longo (máximo 45 dias). Divida em dois.", FERIAS_CHOQUE: "Já tem férias marcadas nesse período para essa pessoa." });
+(() => { const st = document.createElement("style"); st.textContent = `
+  .fe-pill{display:inline-flex;align-items:center;gap:3px;margin-top:3px;background:#E0F2FE;color:#075985;border-radius:8px;padding:2px 6px;font-size:10px;font-weight:900;letter-spacing:.02em;white-space:nowrap}
+  body.escuro .fe-pill{background:#0C3247;color:#7DD3FC}
+  .es-c.ferias{background:repeating-linear-gradient(-45deg,#E0F2FE 0 6px,#D3ECFC 6px 12px) !important;color:#075985 !important;font-weight:900;letter-spacing:.05em}
+  body.escuro .es-c.ferias{background:repeating-linear-gradient(-45deg,#0C3247 0 6px,#0A2A3C 6px 12px) !important;color:#7DD3FC !important}
+  .fe-l{display:grid;gap:8px} .fe-i{display:flex;align-items:center;gap:10px;background:var(--bg);border-radius:14px;padding:10px 12px}
+  .fe-i .t{flex:1;min-width:0} .fe-i b{display:block;font-size:14px} .fe-i small{color:var(--muted);font-size:12px}
+  .fe-i button{border:0;background:none;color:var(--red);font:800 13px inherit;font-family:inherit;cursor:pointer;padding:6px}
+  .fe-i.agora{box-shadow:0 0 0 1.5px #38BDF8 inset}
+`; document.head.appendChild(st); })();
+
+const feDdMm = iso => escDdMm(iso);
+const feDias = f => Math.round((new Date(f.fim + "T12:00:00") - new Date(f.inicio + "T12:00:00")) / 864e5) + 1;
+const fePeriodo = f => `${feDdMm(f.inicio)} a ${feDdMm(f.fim)}`;
+const feDaPessoa = p => ESC_FER.filter(f => f.chave === p.chave);
+const feNoDia = (p, iso) => {
+  if (p && !p.chave) return ESC_FER_MINHA.find(f => f.inicio <= iso && iso <= f.fim);
+  return ESC_FER.find(f => f.chave === p.chave && f.inicio <= iso && iso <= f.fim);
+};
+async function feCarrega(mes){
+  const D = escDiasDoMes(mes);
+  try{ ESC_FER = await rpc("esc_ferias_lista", { p_token: SESSION.token, p_de: D[0], p_ate: D[D.length - 1] }) || []; }catch(e){ ESC_FER = []; }
+}
+
+/* o dia de férias vira "Férias" em todo lugar que usa escDia (tela inicial, linha do tempo, PDF, ponto) */
+const _escDiaOrigF = escDia;
+escDia = function(p, iso, regras){
+  const f = p && feNoDia(p, iso);
+  if (f) return { tipo: "folga", motivo: "Férias", ferias: true, extra: true };
+  return _escDiaOrigF(p, iso, regras);
+};
+const _carregaEscOrigF = carregaEsc;
+carregaEsc = async function(mes){ await Promise.all([_carregaEscOrigF(mes), feCarrega(mes)]); };
+const _carregaEscHomeOrigF = carregaEscHome;
+carregaEscHome = async function(){
+  if (SESSION){ const D = escDiasDoMes(escMesHoje()); const fim = new Date(D[D.length - 1] + "T12:00:00"); fim.setDate(fim.getDate() + 40);
+    try{ ESC_FER_MINHA = (await rpc("esc_ferias_lista", { p_token: SESSION.token, p_de: D[0], p_ate: escISO(fim) }) || []).filter(f => f.minha); }catch(e){ ESC_FER_MINHA = []; } }
+  return _carregaEscHomeOrigF();
+};
+
+/* aviso na tela inicial quando as férias estão perto */
+const _pintaEscHomeOrigF = pintaEscHome;
+pintaEscHome = function(){
+  _pintaEscHomeOrigF();
+  const hoje = escHojeISO(), f = ESC_FER_MINHA.find(f => f.fim >= hoje);
+  const box = document.getElementById("hEsc"); if (!f || !box || box.querySelector(".fe-home")) return;
+  const falta = Math.round((new Date(f.inicio + "T12:00:00") - new Date(hoje + "T12:00:00")) / 864e5);
+  const txt = f.inicio <= hoje ? `🏖️ Você está de <b>férias</b> até ${feDdMm(f.fim)}. Bom descanso!` : falta <= 30 ? `🏖️ Suas <b>férias</b>: ${fePeriodo(f)}${falta === 1 ? " (começa amanhã)" : ` (faltam ${falta} dias)`}.` : "";
+  if (txt) box.insertAdjacentHTML("afterbegin", `<div class="fe-home ec-guia" style="background:#E0F2FE;color:#075985">${txt}</div>`);
+};
+
+/* marcar / editar férias */
+function feEditar(p, f){
+  f = f || null;
+  const sug = (() => { const D = escDiasDoMes(ESC.mes), h = escHojeISO(); return D.find(d => d >= h) || D[0]; })();
+  const ini0 = f ? f.inicio : sug, fim0 = f ? f.fim : (() => { const x = new Date(ini0 + "T12:00:00"); x.setDate(x.getDate() + 29); return escISO(x); })();
+  const ov = folha(`<span class="tag y">${f ? "Férias" : "Marcar férias"} · ${esc(p.apelido)}</span>
+    <div class="row" style="margin-top:14px;gap:10px"><div class="ex-f" style="flex:1"><label>Sai de férias em<input type="date" id="feI" value="${ini0}"></label></div>
+      <div class="ex-f" style="flex:1"><label>Último dia de férias<input type="date" id="feF" value="${fim0}"></label></div></div>
+    <div class="pd-seg" id="feAt" style="margin-top:10px"><button data-d="10">10 dias</button><button data-d="15">15 dias</button><button data-d="20">20 dias</button><button data-d="30">30 dias</button></div>
+    <p id="feX" style="font-size:13px;color:var(--muted);margin:10px 2px 0"></p>
+    <div class="ex-f" style="margin-top:8px"><label>Observação (opcional)<input id="feO" maxlength="120" value="${esc(f && f.obs || "")}" placeholder="Ex.: 1º período das férias"></label></div>
+    <div class="row" style="margin-top:16px"><button class="bigbtn btn-ghost" id="feNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="feOk" style="font-size:15px;padding:12px">Salvar</button></div>
+    ${f ? `<button id="feDel" style="display:block;width:100%;margin-top:12px;border:0;background:none;color:var(--red);font:800 14px inherit;font-family:inherit;cursor:pointer;padding:10px">Cancelar estas férias</button>` : ""}`);
+  const q = s => ov.querySelector(s);
+  const pinta = () => { const i = q("#feI").value, e = q("#feF").value; if (!i || !e) return q("#feX").textContent = "";
+    if (e < i) return q("#feX").innerHTML = `<b style="color:var(--red)">O último dia está antes da saída.</b>`;
+    const n = feDias({ inicio: i, fim: e }), v = new Date(e + "T12:00:00"); v.setDate(v.getDate() + 1);
+    q("#feX").innerHTML = `<b>${n} ${n === 1 ? "dia" : "dias"}</b> de férias · volta ao trabalho em <b>${ESC_DIAS[v.getDay()].toLowerCase()}, ${feDdMm(escISO(v))}</b>`;
+    q("#feAt").querySelectorAll("button").forEach(b => b.classList.toggle("on", +b.dataset.d === n)); };
+  q("#feAt").querySelectorAll("button").forEach(b => b.onclick = () => { const i = q("#feI").value; if (!i) return; const x = new Date(i + "T12:00:00"); x.setDate(x.getDate() + +b.dataset.d - 1); q("#feF").value = escISO(x); pinta(); });
+  q("#feI").onchange = q("#feF").onchange = pinta;
+  q("#feNo").onclick = () => ov.remove();
+  q("#feOk").onclick = async () => { const i = q("#feI").value, e = q("#feF").value; if (!i || !e) return toast("Informe as datas."); if (e < i) return toast("O último dia está antes da saída.");
+    const bt = q("#feOk"); bt.disabled = true;
+    try{ await rpc("esc_ferias_salvar", { p_token: SESSION.token, p_f: { id: f ? f.id : null, chave: p.chave, loja: p.loja, apelido: p.apelido, colaborador_id: p.colaborador_id || null, inicio: i, fim: e, obs: q("#feO").value } });
+      await feCarrega(ESC.mes); ov.remove(); desenhaEsc(); toast(`Férias de ${p.apelido} marcadas: ${fePeriodo({ inicio: i, fim: e })}.`); }
+    catch(err){ bt.disabled = false; toast(msgErro(err)); } };
+  if (f) q("#feDel").onclick = async () => { const b = q("#feDel"); if (!b.dataset.ok){ b.dataset.ok = "1"; b.textContent = "Toque de novo para confirmar"; return; }
+    try{ await rpc("esc_ferias_excluir", { p_token: SESSION.token, p_id: f.id }); await feCarrega(ESC.mes); ov.remove(); desenhaEsc(); toast("Férias canceladas."); }catch(err){ toast(msgErro(err)); } };
+  pinta();
+}
+
+/* lista de férias do mês (botão na barra) */
+function feFolha(){
+  const hoje = escHojeISO(), L = ESC_FER.filter(f => !escLoja || f.loja === escLoja || !escEditor());
+  const ov = folha(`<span class="tag y">Férias · ${escMesNome(ESC.mes)}${escEditor() && escLoja ? " · " + esc(escLoja) : ""}</span>
+    <div class="fe-l" style="margin-top:14px">${L.length ? L.map(f => `<div class="fe-i ${f.inicio <= hoje && hoje <= f.fim ? "agora" : ""}"><div class="t"><b>🏖️ ${esc(f.apelido)}</b><small>${fePeriodo(f)} · ${feDias(f)} dias${f.obs ? " · " + esc(f.obs) : ""}${f.inicio <= hoje && hoje <= f.fim ? " · <b style='display:inline;color:#0284C7'>de férias agora</b>" : ""}</small></div>${escEditor() ? `<button data-f="${f.id}">Editar</button>` : ""}</div>`).join("") : `<div class="mk-vazio2">Ninguém de férias neste mês.</div>`}</div>
+    ${escEditor() ? `<div class="vf-sec">MARCAR FÉRIAS PARA</div><div class="ex-f"><select id="feP"><option value="">Escolha a pessoa…</option>${escPessoasDa(escLoja).map(p => `<option value="${esc(p.chave)}">${esc(p.apelido)}</option>`).join("")}</select></div>` : ""}
+    <button class="bigbtn btn-ghost" id="feX2" style="font-size:15px;padding:12px;margin-top:14px">Fechar</button>`);
+  ov.querySelector("#feX2").onclick = () => ov.remove();
+  ov.querySelectorAll("[data-f]").forEach(b => b.onclick = () => { const f = ESC_FER.find(x => x.id === +b.dataset.f), p = ESC.pessoas.find(x => x.chave === f.chave) || { chave: f.chave, loja: f.loja, apelido: f.apelido, colaborador_id: f.colaborador_id }; ov.remove(); feEditar(p, f); });
+  const s = ov.querySelector("#feP"); if (s) s.onchange = () => { const p = ESC.pessoas.find(x => x.chave === s.value); if (p){ ov.remove(); feEditar(p); } };
+}
+
+/* grade: selo de férias embaixo do nome e dias da semana em azul quando a semana inteira cai nas férias */
+const _desenhaEscOrigF = desenhaEsc;
+desenhaEsc = function(){
+  _desenhaEscOrigF();
+  const bar = document.getElementById("esBar");
+  if (bar && !bar.querySelector("#esFer")){
+    const n = ESC_FER.filter(f => !escEditor() || !escLoja || f.loja === escLoja).length;
+    bar.insertAdjacentHTML("beforeend", `<button id="esFer">🏖️ Férias${n ? `<span class="ex-badge" style="background:#0284C7">${n}</span>` : ""}</button>`);
+    bar.querySelector("#esFer").onclick = feFolha;
+  }
+  if (escAba !== "pessoa") return;
+  document.querySelectorAll("#esCorpo .es-tab tbody tr").forEach(tr => {
+    const c = tr.querySelector("[data-p]"); if (!c) return;
+    const p = ESC.pessoas.find(x => x.chave === c.dataset.p); if (!p) return;
+    const F = feDaPessoa(p); if (!F.length) return;
+    tr.firstElementChild.insertAdjacentHTML("beforeend", F.map(f => `<span class="fe-pill">🏖️ ${feDdMm(f.inicio)}–${feDdMm(f.fim)}</span>`).join(""));
+  });
+};
+
+/* na edição da pessoa (toque no nome): botão de férias */
+const _escEditarPessoaOrigF = escEditarPessoa;
+escEditarPessoa = function(p){
+  _escEditarPessoaOrigF(p);
+  const ov = [...document.querySelectorAll(".overlay")].pop(); if (!ov) return;
+  const F = feDaPessoa(p), alvo = ov.querySelector("#epTira");
+  const html = `<div class="vf-sec">FÉRIAS</div><div class="fe-l">${F.map(f => `<div class="fe-i"><div class="t"><b>🏖️ ${fePeriodo(f)}</b><small>${feDias(f)} dias${f.obs ? " · " + esc(f.obs) : ""}</small></div><button data-fe="${f.id}">Editar</button></div>`).join("")}
+    <button class="es-dc add" id="feNova" style="display:block;border:1.5px dashed #9CC9E8;background:none;border-radius:12px;padding:10px;font:800 13px inherit;font-family:inherit;color:#0369A1;cursor:pointer;width:100%">+ Marcar férias</button></div>`;
+  if (alvo) alvo.insertAdjacentHTML("beforebegin", html);
+  ov.querySelectorAll("[data-fe]").forEach(b => b.onclick = () => { ov.remove(); feEditar(p, F.find(f => f.id === +b.dataset.fe)); });
+  const nv = ov.querySelector("#feNova"); if (nv) nv.onclick = () => { ov.remove(); feEditar(p); };
+};
+
+/* furos e brechas: lembra de quem está de férias no mês */
+const _escFurosOrigF = escFuros;
+escFuros = function(loja){
+  const F = _escFurosOrigF(loja);
+  ESC_FER.filter(f => f.loja === loja).forEach(f => F.push({ g: "media", t: `${f.apelido} de férias (${fePeriodo(f)})`, x: `São ${feDias(f)} dias fora. A grade da semana não mostra isso: confira quem cobre os horários dela nesses dias.`, acao: null }));
+  return F;
+};
 
 /* ===== PONTO: registro interno de presença (raio da loja + digital/Face ID ou senha + selfie opcional) ===== */
 ICO.digital = '<path d="M12 11v3a6 6 0 0 1-1.2 3.6"/><path d="M8.5 7.7A5 5 0 0 1 17 11v1.5M7 11a5 5 0 0 1 .3-1.7"/><path d="M14.5 14.5c0 2-.6 3.9-1.6 5.5M5 18a10 10 0 0 0 2-6 5 5 0 0 1 .2-1.5M4 7.5A9 9 0 0 1 20 11v1"/>';
