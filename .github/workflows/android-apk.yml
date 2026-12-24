@@ -67,6 +67,52 @@ jobs:
           sed -i '0,/^android {/s//android {\n    signingConfigs {\n        debug {\n            storeFile file("fixa.keystore")\n            storePassword "android"\n            keyAlias "androiddebugkey"\n            keyPassword "android"\n        }\n    }/' "$G"
           head -30 "$G"
 
+      - name: Tela na taxa máxima (90/120 Hz)
+        run: |
+          F=$(find android/app/src/main/java -name MainActivity.java | head -1)
+          echo "$F"
+          cat > "$F" <<'JAVA'
+          package br.com.farmaciamaispopular.consultapreco;
+
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.Display;
+          import android.view.WindowManager;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  taxaMaxima();
+              }
+
+              @Override
+              public void onResume() {
+                  super.onResume();
+                  taxaMaxima();
+              }
+
+              // Pede ao Android a maior taxa de atualizacao da tela (90/120 Hz quando o celular tem)
+              private void taxaMaxima() {
+                  try {
+                      Display d = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ? getDisplay() : getWindowManager().getDefaultDisplay();
+                      if (d == null) return;
+                      Display.Mode atual = d.getMode(), melhor = atual;
+                      for (Display.Mode m : d.getSupportedModes()) {
+                          if (m.getPhysicalWidth() == atual.getPhysicalWidth() && m.getPhysicalHeight() == atual.getPhysicalHeight()
+                                  && m.getRefreshRate() > melhor.getRefreshRate()) melhor = m;
+                      }
+                      WindowManager.LayoutParams lp = getWindow().getAttributes();
+                      lp.preferredDisplayModeId = melhor.getModeId();
+                      lp.preferredRefreshRate = melhor.getRefreshRate();
+                      getWindow().setAttributes(lp);
+                  } catch (Exception e) { }
+              }
+          }
+          JAVA
+          cat "$F"
+
       - name: Sincronizar Capacitor
         run: npx cap sync android
 
