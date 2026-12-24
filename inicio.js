@@ -4901,11 +4901,229 @@ function escReplicar(){
     const pessoas = ESC.pessoas.map(p => { const s = hor ? JSON.parse(JSON.stringify(p.semana)) : vazio(); if (hor && p.semana.fd != null) s.fd = p.semana.fd;
       return { chave: p.chave, loja: p.loja, apelido: p.apelido, colaborador_id: p.colaborador_id || null, ordem: p.ordem, semana: s, datas: {} }; });
     const regras = dom ? { domingo: Object.assign({}, ESC.regras.domingo || {}) } : {};
+    if (typeof ecModelos === "function"){ const mods = {}; escLojasDe().forEach(l => { const M = ecModelos(l).map(m => m.s); if (M.length) mods[l] = M; }); regras.modelos = mods; }
     try{ await rpc("esc_salvar_mes", { p_token: SESSION.token, p_mes: alvo, p_pessoas: pessoas, p_notas: [], p_regras: regras, p_fonte: `Cópia de ${escMesNome(ESC.mes)}` });
       ov.remove(); toast(`Escala de ${escMesNome(alvo)} criada com ${pessoas.length} pessoas.`); await carregaEsc(alvo); escAba = "pessoa"; desenhaEsc(); }
     catch(e){ bt.disabled = false; toast(msgErro(e)); } };
   pinta();
 }
+
+/* ===== Escala: horários em cards arrastáveis ===== */
+(() => { const st = document.createElement("style"); st.textContent = `
+  .ec-tray{position:sticky;top:6px;z-index:6;background:var(--card);border-radius:20px;padding:10px 0 8px;margin-bottom:10px;box-shadow:0 8px 22px rgba(0,0,0,.08)}
+  .ec-tit{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;font-weight:900;letter-spacing:.07em;color:var(--muted);margin:0 12px 2px 14px}
+  .ec-tit button{border:0;background:none;color:var(--muted);font:800 11px inherit;font-family:inherit;cursor:pointer;padding:2px 4px}
+  .ec-cards{display:flex;gap:8px;overflow-x:auto;padding:8px 12px 4px;scrollbar-width:none;scroll-snap-type:x proximity} .ec-cards::-webkit-scrollbar{display:none} .ec-cards>*{flex:0 0 auto;scroll-snap-align:start}
+  .ec-card{position:relative;border:0;border-radius:14px;padding:8px 10px 7px;min-width:96px;text-align:left;font:800 12.5px/1.3 inherit;font-family:inherit;color:#3B2F00;background:#FFF3C4;cursor:grab;
+    user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation;transition:transform .16s cubic-bezier(.2,.8,.2,1),box-shadow .16s,opacity .16s}
+  .ec-card i{font-style:normal;display:block;white-space:nowrap} .ec-card small{display:block;font-size:10px;font-weight:800;opacity:.7;margin-top:2px;letter-spacing:.02em}
+  .ec-card .ec-n{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;border-radius:10px;background:var(--ink);color:var(--card);font-size:10.5px;display:grid;place-items:center;padding:0 5px}
+  .ec-card.tarde{background:#DCEBFF;color:#0F2F5C} .ec-card.outro{background:#EDE7FF;color:#2F1D6B}
+  .ec-card.folga{min-width:78px;background:repeating-linear-gradient(-45deg,#F4F1EC 0 6px,#ECE8E1 6px 12px);color:#6F695E;display:grid;place-items:center;min-height:52px;letter-spacing:.06em}
+  .ec-card.novo{background:none;border:1.5px dashed #CFC8BC;color:var(--muted);display:grid;place-items:center;min-height:52px;min-width:78px;text-align:center;cursor:pointer}
+  body.escuro .ec-card{background:#3A3000;color:#FFE27A} body.escuro .ec-card.tarde{background:#10294A;color:#A9CCFF} body.escuro .ec-card.outro{background:#251A4A;color:#CDBFFF}
+  body.escuro .ec-card.folga{min-width:78px;background:repeating-linear-gradient(-45deg,#1D1D21 0 6px,#26262B 6px 12px);color:#8A8A93}
+  .ec-card.pega{transform:scale(.94);opacity:.45}
+  .ec-dica{font-size:12px;color:var(--muted);margin:10px 4px 0;line-height:1.45}
+  .ec-guia{background:#FFF6CC;color:#5A4500;border-radius:14px;padding:10px 12px;font-size:13px;line-height:1.45;margin-bottom:10px} body.escuro .ec-guia{background:#3A3000;color:#FFE27A}
+  .ec-guia b{font-weight:900}
+  .ec-ghost{position:fixed;left:0;top:0;z-index:99999;pointer-events:none;will-change:transform;margin:0;
+    box-shadow:0 18px 40px rgba(0,0,0,.28),0 4px 10px rgba(0,0,0,.15);border-radius:14px;transition:none}
+  .ec-ghost .ec-n{display:none}
+  .ec-ghost.volta{transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .22s}
+  .es-c.ec-src{opacity:.4}
+  .es-c.ec-alvo{outline:2.5px solid var(--red);outline-offset:2px;background:#FDE3E1 !important;color:#A50E13 !important}
+  body.escuro .es-c.ec-alvo{background:#3A1214 !important;color:#FF9A9F !important}
+  .ec-linha .ec-vz{outline:2px dashed var(--red);outline-offset:1px;background:#FDE3E1 !important} body.escuro .ec-linha .ec-vz{background:#3A1214 !important}
+  td.ec-alvo b{color:var(--red)}
+  .es-c.ec-alvo{transform:scale(1.06)} .es-c{transition:transform .14s cubic-bezier(.2,.8,.2,1)}
+  td.ec-alvo{background:#FDE3E1 !important} body.escuro td.ec-alvo{background:#3A1214 !important}
+  .es-c.ec-pisca{animation:ecPisca .7s ease-out}
+  @keyframes ecPisca{0%{transform:scale(1.12);box-shadow:0 0 0 4px rgba(227,6,19,.35)}100%{transform:scale(1);box-shadow:0 0 0 0 rgba(227,6,19,0)}}
+  .es-tab .es-c,.es-tab td:first-child,.es-tab th{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  .ec-snack{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;z-index:9999;background:#1C1C1E;color:#fff;border-radius:16px;padding:10px 10px 10px 16px;
+    display:flex;align-items:center;gap:12px;font-size:13.5px;font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.3);transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .22s;max-width:calc(100vw - 24px)}
+  .ec-snack.on{transform:translate(-50%,0);opacity:1}
+  .ec-snack button{border:0;background:#FFD400;color:#1C1C1E;font:900 13px inherit;font-family:inherit;border-radius:10px;padding:8px 12px;cursor:pointer}
+`; document.head.appendChild(st); })();
+
+const ecKey = segs => JSON.stringify((segs || []).map(x => [x[0], x[1], x[2] || "Loja"]));
+const ecIni = segs => escMin(segs[0][0]);
+const ecClasse = segs => { const a = ecIni(segs); return a < 600 ? "" : a < 780 ? "tarde" : "outro"; };
+/* horários disponíveis da loja: os salvos (modelos) + os que já estão na escala */
+function ecModelos(loja){
+  const M = new Map(), add = (s, n) => { if (!s || !s.length) return; const k = ecKey(s); const o = M.get(k) || { s: s.map(x => [x[0], x[1], x[2] || "Loja"]), n: 0 }; o.n += n; M.set(k, o); };
+  ((ESC.regras.modelos || {})[loja] || []).forEach(s => add(s, 0));
+  escPessoasDa(loja).forEach(p => [1, 2, 3, 4, 5, 6].forEach(d => { const w = p.semana[d]; if (w && w.s) add(w.s, 1); }));
+  return [...M.values()].sort((a, b) => ecIni(a.s) - ecIni(b.s) || escMin(a.s[a.s.length - 1][1]) - escMin(b.s[b.s.length - 1][1]));
+}
+async function ecSalvaModelos(loja, lista){
+  ESC.regras.modelos = Object.assign({}, ESC.regras.modelos || {}, { [loja]: lista });
+  await rpc("esc_salvar_regras", { p_token: SESSION.token, p_mes: ESC.mes, p_regras: ESC.regras });
+}
+function ecCardHtml(m, i){
+  const set = [...new Set(m.s.map(x => x[2]))].filter(x => x !== "Loja");
+  return `<button class="ec-card ${ecClasse(m.s)}" data-ec="${i}">${m.s.map(x => `<i>${x[0]}–${x[1]}</i>`).join("")}<small>${escDur(escTotal(m.s))}${set.length ? " · " + set.join("/").toUpperCase() : ""}</small>${m.n ? `<span class="ec-n">${m.n}</span>` : ""}</button>`;
+}
+
+/* ---- snackbar com desfazer ---- */
+let ecSnackT = null;
+function ecSnack(txt, desfazer){
+  document.querySelectorAll(".ec-snack").forEach(x => x.remove()); clearTimeout(ecSnackT);
+  const s = document.createElement("div"); s.className = "ec-snack"; s.innerHTML = `<span>${txt}</span>${desfazer ? `<button>Desfazer</button>` : ""}`;
+  document.body.appendChild(s); requestAnimationFrame(() => s.classList.add("on"));
+  const fecha = () => { s.classList.remove("on"); setTimeout(() => s.remove(), 250); };
+  if (desfazer) s.querySelector("button").onclick = async () => { fecha(); await desfazer(); };
+  ecSnackT = setTimeout(fecha, 5000);
+}
+
+/* ---- aplicar um horário numa célula / numa pessoa ---- */
+const ecClone = w => JSON.parse(JSON.stringify(w));
+async function ecAplica(alvos, valor, rotulo){
+  const antes = alvos.map(([p, d]) => [p, d, ecClone(p.semana[d] || { folga: true })]);
+  alvos.forEach(([p, d]) => { p.semana[d] = valor ? { s: ecClone(valor), r: "manual" } : { folga: true }; });
+  const pessoas = [...new Set(alvos.map(a => a[0]))];
+  ecRedesenha(alvos);
+  try{ await Promise.all(pessoas.map(escSalvaP)); }
+  catch(e){ antes.forEach(([p, d, w]) => p.semana[d] = w); ecRedesenha([]); return toast(msgErro(e)); }
+  ecSnack(rotulo, async () => { antes.forEach(([p, d, w]) => p.semana[d] = w); ecRedesenha(alvos); try{ await Promise.all(pessoas.map(escSalvaP)); }catch(e){ toast(msgErro(e)); } });
+}
+function ecRedesenha(piscar){
+  const W = document.querySelector("#esCorpo .es-wrap"), sl = W ? W.scrollLeft : 0, y = window.scrollY;
+  desenhaEsc();
+  const W2 = document.querySelector("#esCorpo .es-wrap"); if (W2) W2.scrollLeft = sl; window.scrollTo(0, y);
+  (piscar || []).forEach(([p, d]) => { const c = document.querySelector(`#esCorpo .es-c[data-p="${CSS.escape(p.chave)}"][data-d="${d}"]`); if (c){ c.classList.add("ec-pisca"); setTimeout(() => c.classList.remove("ec-pisca"), 800); } });
+}
+
+/* ---- motor de arrastar (pointer events + requestAnimationFrame: acompanha 60/90/120 Hz) ---- */
+const ecDrag = { on: false };
+document.addEventListener("touchmove", e => { if (ecDrag.on || ecDrag.armado) { if (ecDrag.on) e.preventDefault(); } }, { passive: false });
+document.addEventListener("contextmenu", e => { if (ecDrag.on || ecDrag.armado) e.preventDefault(); });
+function ecArrastavel(el, pegar){
+  el.addEventListener("pointerdown", ev => {
+    if (ev.button !== 0 || ecDrag.on) return;
+    if (ev.pointerType === "mouse") ev.preventDefault();
+    const toque = ev.pointerType !== "mouse", x0 = ev.clientX, y0 = ev.clientY;
+    let timer = null, ultimo = ev;
+    const limpa = () => { clearTimeout(timer); ecDrag.armado = false; el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", limpa); el.removeEventListener("pointercancel", limpa); };
+    const inicia = () => { limpa(); const dado = pegar(); if (dado) ecComeca(el, dado, ultimo); };
+    const mv = e => { ultimo = e; const dx = e.clientX - x0, dy = e.clientY - y0, dist = Math.hypot(dx, dy);
+      if (toque){ if (dist > 10) limpa(); } else if (dist > 5) inicia(); };
+    ecDrag.armado = true;
+    el.addEventListener("pointermove", mv); el.addEventListener("pointerup", limpa); el.addEventListener("pointercancel", limpa);
+    if (toque) timer = setTimeout(inicia, 220);
+  });
+}
+function ecComeca(el, dado, ev){
+  const r = el.getBoundingClientRect(), g = el.cloneNode(true);
+  g.classList.remove("ec-src", "pega", "ec-alvo"); g.classList.add("ec-ghost"); if (!g.classList.contains("ec-card")){ g.classList.add("ec-card"); if (dado.classe) g.classList.add(dado.classe); g.classList.remove("es-c", "aviso"); }
+  g.style.width = r.width + "px"; g.style.height = r.height + "px";
+  document.body.appendChild(g);
+  const D = Object.assign(ecDrag, { on: true, armado: false, el, g, dado, ox: ev.clientX - r.left, oy: ev.clientY - r.top, x: ev.clientX, y: ev.clientY, r0: r, alvo: null, pid: ev.pointerId, s: 1, solto: false });
+  el.classList.add(el.classList.contains("ec-card") ? "pega" : "ec-src");
+  try{ el.setPointerCapture(ev.pointerId); }catch(e){}
+  if (navigator.vibrate) try{ navigator.vibrate(12); }catch(e){}
+  document.body.style.cursor = "grabbing";
+  const mv = e => { if (e.pointerId !== D.pid) return; const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : []; const u = evs.length ? evs[evs.length - 1] : e; D.x = u.clientX; D.y = u.clientY; };
+  const fim = e => { if (e.pointerId !== D.pid) return; el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", fim); el.removeEventListener("pointercancel", fim); ecSolta(e.type === "pointerup"); };
+  el.addEventListener("pointermove", mv); el.addEventListener("pointerup", fim); el.addEventListener("pointercancel", fim);
+  const quadro = () => {
+    if (!D.on) return;
+    D.s += (1.04 - D.s) * 0.3;
+    D.ox += (D.r0.width / 2 - D.ox) * 0.25; D.oy += (D.r0.height + 18 - D.oy) * 0.25;
+    g.style.transform = `translate3d(${D.x - D.ox}px,${D.y - D.oy}px,0) scale(${D.s.toFixed(4)}) rotate(-1.5deg)`;
+    if (!D.solto && Math.hypot(D.x - D.r0.left - D.ox, D.y - D.r0.top - D.oy) > 40) D.solto = true;
+    if (D.solto){
+      const W = document.querySelector("#esCorpo .es-wrap"), vel = (d, z) => Math.ceil(14 * Math.min(1, (z - d) / z));
+      if (W){ const b = W.getBoundingClientRect(), col = (W.querySelector("td:first-child") || {}).offsetWidth || 100;
+        if (D.y > b.top && D.y < b.bottom){ const dl = D.x - (b.left + col), dr = b.right - D.x;
+          if (dl >= 0 && dl < 36 && W.scrollLeft > 0) W.scrollLeft -= vel(dl, 36); else if (dr < 36) W.scrollLeft += vel(Math.max(0, dr), 36); } }
+      const H = window.innerHeight, base = H - 120;
+      if (D.y < 60) window.scrollBy(0, -vel(Math.max(0, D.y), 60)); else if (D.y > base) window.scrollBy(0, vel(Math.max(0, H - D.y - 60), 60));
+    }
+    const t = document.elementFromPoint(D.x, D.y), novo = ecAlvoDe(t);
+    if (novo !== D.alvo){ ecMarca(D.alvo, false); D.alvo = novo; if (novo){ ecMarca(novo, true); if (navigator.vibrate) try{ navigator.vibrate(5); }catch(e){} } }
+    requestAnimationFrame(quadro);
+  };
+  requestAnimationFrame(quadro);
+}
+function ecMarca(el, on){ if (!el) return; el.classList.toggle("ec-alvo", on); if (el.dataset.pn) el.parentElement.classList.toggle("ec-linha", on); }
+function ecAlvoDe(t){
+  if (!t) return null;
+  const c = t.closest("#esCorpo .es-c[data-p][data-d]"); if (c) return c;
+  const td = t.closest("#esCorpo .es-tab td:first-child"); if (td && td.dataset.pn) return td;
+  return null;
+}
+function ecSolta(ok){
+  const D = ecDrag, alvo = ok ? D.alvo : null; D.on = false; document.body.style.cursor = "";
+  ecMarca(D.alvo, false);
+  D.el.classList.remove("pega", "ec-src");
+  ecDrag.engoleClique = true; setTimeout(() => ecDrag.engoleClique = false, 60);
+  if (!alvo || alvo === D.el){
+    D.g.classList.add("volta"); D.g.style.transform = `translate3d(${D.r0.left}px,${D.r0.top}px,0) scale(1)`; D.g.style.opacity = ".2";
+    setTimeout(() => D.g.remove(), 230); return;
+  }
+  D.g.remove();
+  const val = D.dado.valor;
+  if (alvo.dataset.pn){
+    const p = ESC.pessoas.find(x => x.chave === alvo.dataset.pn); if (!p) return;
+    const dias = [1, 2, 3, 4, 5, 6].filter(d => { const w = p.semana[d]; return !w || w.vazio; });
+    if (!dias.length) return toast(`${p.apelido} não tem dia vazio. Solte o card em cima de um dia para trocar.`);
+    return ecAplica(dias.map(d => [p, d]), val, `${val ? "Horário" : "Folga"} em ${dias.length} ${dias.length === 1 ? "dia" : "dias"} de ${esc(p.apelido)}`);
+  }
+  const p = ESC.pessoas.find(x => x.chave === alvo.dataset.p), d = +alvo.dataset.d; if (!p) return;
+  ecAplica([[p, d]], val, `${val ? "Horário copiado" : "Folga"} · ${esc(p.apelido)} ${ESC_DCURTO[d].toLowerCase()}`);
+}
+document.addEventListener("click", e => { if (ecDrag.engoleClique){ e.stopPropagation(); e.preventDefault(); } }, true);
+
+/* ---- novo horário (só cria o card) ---- */
+function ecNovo(loja){
+  escEditarSegs({ titulo: `Novo horário · ${loja}`, segs: [["07:00", "11:00", "Loja"], ["12:00", "16:24", "Loja"]], podeFolga: false,
+    salvar: async segs => { const L = ((ESC.regras.modelos || {})[loja] || []).slice(); if (!L.some(s => ecKey(s) === ecKey(segs))) L.push(segs); await ecSalvaModelos(loja, L); ecRedesenha([]); } });
+}
+function ecGerenciar(loja){
+  const M = ecModelos(loja);
+  const ov = folha(`<span class="tag y">Horários de ${esc(loja)}</span><p style="font-size:13px;color:var(--muted);margin:10px 2px 0">Tire os cards que não usa mais. Um horário que ainda está na escala continua aparecendo.</p>
+    <div id="ecG" style="margin-top:12px;display:grid;gap:8px"></div><button class="bigbtn btn-ghost" id="ecGx" style="font-size:15px;padding:12px;margin-top:14px">Fechar</button>`);
+  const pinta = () => { const L = (ESC.regras.modelos || {})[loja] || [];
+    ov.querySelector("#ecG").innerHTML = L.length ? L.map((s, i) => `<div style="display:flex;align-items:center;gap:10px;background:var(--bg);border-radius:12px;padding:8px 10px"><b style="flex:1;font-size:13.5px">${s.map(x => x[0] + "–" + x[1]).join(" · ")}</b><button data-r="${i}" style="border:0;background:none;color:var(--red);font:800 13px inherit;font-family:inherit;cursor:pointer">Tirar</button></div>`).join("") : `<div class="mk-vazio2">Nenhum horário salvo à parte.</div>`;
+    ov.querySelectorAll("[data-r]").forEach(b => b.onclick = async () => { const N = L.slice(); N.splice(+b.dataset.r, 1); try{ await ecSalvaModelos(loja, N); pinta(); }catch(e){ toast(msgErro(e)); } }); };
+  ov.querySelector("#ecGx").onclick = () => { ov.remove(); ecRedesenha([]); };
+  pinta(); void M;
+}
+
+/* ---- liga na grade "Por pessoa" ---- */
+const _escVerPessoaOrig = escVerPessoa;
+escVerPessoa = function(C){
+  _escVerPessoaOrig(C);
+  if (!escEditor()) return;
+  const loja = escLoja, M = ecModelos(loja), P = escPessoasDa(loja);
+  const vazios = P.reduce((a, p) => a + [1, 2, 3, 4, 5, 6].filter(d => (p.semana[d] || {}).vazio).length, 0);
+  const tray = document.createElement("div"); tray.className = "ec-tray";
+  tray.innerHTML = `<div class="ec-tit"><span>SEGURE E ARRASTE PARA O DIA</span>${((ESC.regras.modelos || {})[loja] || []).length ? `<button id="ecGer">Organizar</button>` : ""}</div>
+    <div class="ec-cards"><button class="ec-card novo" id="ecNovo">+ Novo<br>horário</button><button class="ec-card folga" data-ec="folga">FOLGA</button>${M.map(ecCardHtml).join("")}</div>
+`;
+  const guia = vazios ? Object.assign(document.createElement("div"), { className: "ec-guia", innerHTML: M.length
+    ? `<b>${vazios} ${vazios === 1 ? "dia" : "dias"} sem horário.</b> Dica: solte a <b>FOLGA</b> no dia de cada pessoa e depois solte o horário no <b>nome</b> para completar a semana.`
+    : `<b>Primeiro passo:</b> toque em <b>+ Novo horário</b> e crie os horários da loja (abertura, fechamento…). Depois é só arrastar cada card para os dias.` }) : null;
+  C.prepend(tray); if (guia) C.prepend(guia);
+  tray.querySelector("#ecNovo").onclick = () => ecNovo(loja);
+  if (tray.querySelector("#ecGer")) tray.querySelector("#ecGer").onclick = () => ecGerenciar(loja);
+  tray.querySelectorAll("[data-ec]").forEach(b => {
+    const folga = b.dataset.ec === "folga", m = folga ? null : M[+b.dataset.ec];
+    ecArrastavel(b, () => ({ valor: folga ? null : m.s, classe: folga ? "folga" : ecClasse(m.s) }));
+    b.onclick = () => toast("Segure o card e arraste até o dia.");
+  });
+  C.querySelectorAll(".es-tab tbody tr").forEach(tr => { const c = tr.querySelector("[data-p]"); if (c) tr.firstElementChild.dataset.pn = c.dataset.p; });
+  C.querySelectorAll(".es-c[data-p][data-d]").forEach(c => {
+    const p = ESC.pessoas.find(x => x.chave === c.dataset.p), w = p && p.semana[+c.dataset.d];
+    if (!w || w.vazio){ c.classList.add("ec-vz"); return; }
+    ecArrastavel(c, () => ({ valor: w.folga ? null : w.s, classe: w.folga ? "folga" : ecClasse(w.s) }));
+  });
+  const leg = C.querySelector(".es-leg span:last-child"); if (leg) leg.textContent = "Toque para mudar · segure e arraste para copiar";
+  const lg = C.querySelector(".es-leg"); if (lg) lg.insertAdjacentHTML("afterend", `<div class="ec-dica">Soltar o card no <b>nome</b> da pessoa preenche todos os dias vazios dela. Um horário da tabela também pode ser arrastado para outro dia.</div>`);
+};
+
 
 /* ===== PONTO: registro interno de presença (raio da loja + digital/Face ID ou senha + selfie opcional) ===== */
 ICO.digital = '<path d="M12 11v3a6 6 0 0 1-1.2 3.6"/><path d="M8.5 7.7A5 5 0 0 1 17 11v1.5M7 11a5 5 0 0 1 .3-1.7"/><path d="M14.5 14.5c0 2-.6 3.9-1.6 5.5M5 18a10 10 0 0 0 2-6 5 5 0 0 1 .2-1.5M4 7.5A9 9 0 0 1 20 11v1"/>';
