@@ -3023,8 +3023,11 @@ async function postGuarda(){
    Para anunciar uma novidade: acrescente um bloco no INÍCIO de NOVIDADES com um id novo (data).
    Cada colaborador vê o tutorial uma vez, ao abrir o app. Enquanto não vê, fica em Menu → Novidades do app; depois de visto, some até a próxima novidade. */
 const NOVIDADES = [
+  { id: "2026-12-24b", itens: [
+    { e: "👆", t: "Ponto pelo app", x: "Na tela inicial tem o botão <b>Bater ponto</b>. Ele só funciona dentro da loja (até 75 m) e você confirma com a <b>digital, o Face ID ou a senha</b>. Esqueceu? Toque em <b>Esqueci de bater</b> e informe o horário.", ir: "escala", btn: "Ver meu ponto" }
+  ] },
   { id: "2026-12-24", itens: [
-    { e: "🕘", t: "Sua escala no app", x: "Na tela inicial aparece o seu horário do dia: <b>entrada, intervalo, volta e saída</b>, ou o aviso de folga. Na hora de cada um, o app pergunta se você <b>já bateu o ponto</b>.", ir: "escala", btn: "Ver minha escala" },
+    { e: "🕘", t: "Sua escala no app", x: "Na tela inicial aparece o seu horário do dia: <b>entrada, intervalo, volta e saída</b>, ou o aviso de folga.", ir: "escala", btn: "Ver minha escala" },
     { e: "⚠️", t: "Pendências para o Romeu e o Pedro", x: "Algo deu problema na loja? Lance uma <b>pendência</b> (sistema, equipamento, financeiro…), com foto se quiser. Quando resolverem, você recebe o aviso.", ir: "pend", btn: "Lançar pendência" }
   ] },
   { id: "2026-12-23", itens: [
@@ -4292,7 +4295,7 @@ function desenhaEsc(){
   document.getElementById("esSub").textContent = P.length ? `${escMesNome(ESC.mes)} · ${P.length} pessoas${escEditor() ? ` em ${L.length} ${L.length === 1 ? "loja" : "lojas"}` : ""}` : `${escMesNome(ESC.mes)} · ainda sem escala`;
   const bar = document.getElementById("esBar");
   bar.innerHTML = escEditor()
-    ? `<button class="pri" id="esImp">${svg("baixar")}Importar planilha</button><button id="esPdf" ${P.length ? "" : "disabled"}>${svg("pdf")}Gerar PDF</button><button id="esVin">${svg("link")}Nomes${semV ? `<span class="ex-badge">${semV}</span>` : ""}</button>`
+    ? `<button class="pri" id="esImp">${svg("baixar")}Importar planilha</button><button id="esPdf" ${P.length ? "" : "disabled"}>${svg("pdf")}Gerar PDF</button><button id="esVin">${svg("link")}Nomes${semV ? `<span class="ex-badge">${semV}</span>` : ""}</button><button id="esFuros" ${P.length ? "" : "disabled"}>${svg("alerta")}Furos e brechas${P.length && escLoja ? (n => n ? `<span class="ex-badge">${n}</span>` : "")(escFuros(escLoja).filter(f => f.g === "alta").length) : ""}</button><button id="esRep" ${P.length ? "" : "disabled"}>${svg("cal")}Replicar para outro mês</button>`
     : `<button class="pri" id="esPedir">${svg("troca")}Pedir troca</button><button id="esPdf" ${P.length ? "" : "disabled"}>${svg("pdf")}Gerar PDF</button>`;
   const lj = document.getElementById("esLojas");
   lj.style.display = escEditor() && L.length > 1 ? "" : "none";
@@ -4305,6 +4308,8 @@ function desenhaEsc(){
   const q = id => document.getElementById(id);
   if (q("esImp")) q("esImp").onclick = escImportar;
   if (q("esVin")) q("esVin").onclick = escVincularFolha;
+  if (q("esFuros")) q("esFuros").onclick = () => escFurosFolha();
+  if (q("esRep")) q("esRep").onclick = escReplicar;
   if (q("esPedir")) q("esPedir").onclick = escPedirTroca;
   if (q("esPdf")) q("esPdf").onclick = escPdfFolha;
   const C = q("esCorpo");
@@ -4564,6 +4569,7 @@ async function carregaEscHome(){
   if (!SESSION) return;
   const m = escMesHoje();
   try{ ESCMINHA = await rpc("esc_minha", { p_token: SESSION.token, p_mes: m }); ESCMINHA.mes = m; }catch(e){ ESCMINHA = null; }
+  if (ESCMINHA && ESCMINHA.linhas && ESCMINHA.linhas.length) await carregaPontoMeu(true);
   pintaEscHome();
 }
 const escMinhaLinha = () => ESCMINHA && ESCMINHA.linhas && ESCMINHA.linhas[0] ? Object.assign({ loja: ESCMINHA.linhas[0].loja }, ESCMINHA.linhas[0]) : null;
@@ -4590,24 +4596,25 @@ function pintaEscHome(){
       msg = falta <= 10 ? `Olá, <b>${esc(nome)}</b>! Faltam <b>${falta} ${falta === 1 ? "minuto" : "minutos"}</b> para ${txt}. Não esqueça de bater seu ponto.`
         : ult.k === "Intervalo" ? `Olá, <b>${esc(nome)}</b>! Você está no intervalo. A volta é às <b>${prox.h}</b>.`
         : `Olá, <b>${esc(nome)}</b>! ${prox.k === "Saída" ? "Sua saída é" : prox.k === "Intervalo" ? "Seu intervalo é" : "Sua entrada é"} às <b>${prox.h}</b>.`; }
-    tl = `<div class="tl">${M.map(x => `<div class="${x.m <= agora ? "ok" : x === prox ? "ag" : ""}"><i></i><b>${x.h}</b>${x.k}</div>`).join("")}</div>`;
+    const BT = ptBatidasDia(hoje);
+    tl = `<div class="tl">${M.map(x => { const bt = BT[ptTipoDe(x.k)]; return `<div class="${bt ? "ok" : x.m + 10 <= agora ? "falta" : x === prox ? "ag" : ""}"><i></i><b>${x.h}</b>${x.k}${bt ? `<em>bateu ${bt.hm}</em>` : x.m + 10 <= agora ? `<em class="f">não bateu</em>` : ""}</div>`; }).join("")}</div>`;
     // pergunta do ponto: do marco até 20 min depois, se ainda não respondeu
-    const P = lsGet(LS_PONTO) || {}, dia = P[hoje] || {}, alvo = M.find(x => agora >= x.m - 5 && agora <= x.m + 20 && !dia[x.k]);
-    if (alvo && !(dia._adiar && dia._adiar > Date.now())) ponto = `<div class="ponto"><span>⏰ Já bateu seu ponto? (${alvo.k.toLowerCase()} ${alvo.h})</span><button class="sim" data-pt="${alvo.k}">Sim, já bati</button><button class="dep" data-adiar="1">Daqui a pouco</button></div>`;
+    ponto = ptHomeHtml(M, agora);
   }
-  el.innerHTML = `<div class="es-home ${d.tipo === "folga" ? "folga" : ""}"><div class="msg">${msg}</div>${tl}${ponto}<button class="ver" id="esMinha">${svg("cal")}Ver minha escala do mês</button></div>`;
-  el.querySelectorAll("[data-pt]").forEach(b => b.onclick = () => { const P = lsGet(LS_PONTO) || {}; Object.keys(P).forEach(k => { if (k < hoje) delete P[k]; }); P[hoje] = Object.assign(P[hoje] || {}, { [b.dataset.pt]: Date.now() }); lsSet(LS_PONTO, P); toast("Ponto confirmado ✅"); pintaEscHome(); });
-  el.querySelectorAll("[data-adiar]").forEach(b => b.onclick = () => { const P = lsGet(LS_PONTO) || {}; P[hoje] = Object.assign(P[hoje] || {}, { _adiar: Date.now() + 5 * 60000 }); lsSet(LS_PONTO, P); pintaEscHome(); });
+  if (d.tipo !== "trab") ponto = ptHomeHtml(null, agora);
+  el.innerHTML = `<div class="es-home ${d.tipo === "folga" ? "folga" : ""}"><div class="msg">${msg}</div>${tl}${ponto}<button class="ver" id="esMinha">${svg("cal")}Ver minha escala e meu ponto</button></div>`;
+  ptLigaHome(el);
   el.querySelector("#esMinha").onclick = escMinhaFolha;
 }
 async function escMinhaFolha(){
   if (!ESCMINHA) await carregaEscHome();
+  await carregaPontoMeu(true);
   const p = escMinhaLinha();
   if (!p) return folha(`<span class="tag y">Minha escala</span><div class="ex-vazio" style="margin-top:12px">${svg("cal")}Sua escala deste mês ainda não está no app.<br><small>Fale com o Pedro.</small></div>`);
   const hoje = escHojeISO();
-  folha(`<span class="tag y">Minha escala · ${escMesNome(ESCMINHA.mes)}</span><p style="margin:8px 2px 10px;color:var(--muted);font-size:13px">${esc(p.loja)} · jornada de 8h24 por dia</p>
+  folha(`<span class="tag y">Minha escala e ponto · ${escMesNome(ESCMINHA.mes)}</span><p style="margin:8px 2px 10px;color:var(--muted);font-size:13px">${esc(p.loja)} · jornada de 8h24 por dia</p>
     <div class="es-mm">${escDiasDoMes(ESCMINHA.mes).map(iso => { const d = escDia(p, iso, ESCMINHA.regras || {}), wd = new Date(iso + "T12:00:00").getDay();
-      return `<div class="${iso === hoje ? "hoje" : ""} ${d.tipo !== "trab" ? "fg" : ""}"><b>${ESC_DCURTO[wd]} ${escDdMm(iso)}</b><span>${d.tipo === "trab" ? d.s.map(x => `${x[0]}–${x[1]}`).join(" · ") : d.tipo === "dom_def" ? "Domingo · horário a confirmar" : (wd === 0 ? "—" : esc(d.motivo === "Folga da semana" ? "Folga" : d.motivo))}</span></div>`; }).join("")}</div>`,
+      return `<div class="${iso === hoje ? "hoje" : ""} ${d.tipo !== "trab" ? "fg" : ""}"><b>${ESC_DCURTO[wd]} ${escDdMm(iso)}</b><span>${d.tipo === "trab" ? d.s.map(x => `${x[0]}–${x[1]}`).join(" · ") : d.tipo === "dom_def" ? "Domingo · horário a confirmar" : (wd === 0 ? "—" : esc(d.motivo === "Folga da semana" ? "Folga" : d.motivo))}${ptMiniDia(iso)}</span></div>`; }).join("")}</div>`,
     ov => { const h = ov.querySelector(".es-mm .hoje"); if (h) setTimeout(() => h.scrollIntoView({ block: "center" }), 50); });
 }
 /* ----- menu, sidebar, navegação ----- */
@@ -4669,7 +4676,7 @@ function escLogoPng(){
   try{ return { src: c.toDataURL("image/png"), r: im.naturalWidth / im.naturalHeight }; }catch(e){ return null; }
 }
 const PDFC = { ink: [28, 28, 34], mut: [110, 110, 120], red: [215, 20, 26], yel: [255, 212, 0], soft: [246, 244, 240], line: [226, 222, 214], folga: [236, 233, 227], dom: [255, 246, 204], blue: [37, 99, 235], green: [17, 138, 62] };
-const escPdfTxt = s => String(s == null ? "" : s).replace(/[–—]/g, "-").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[^\x00-\xFF]/g, "");
+const escPdfTxt = s => String(s == null ? "" : s).replace(/[–—\u2212]/g, "-").replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[^\x00-\xFF]/g, "");
 async function escGerarPdf(mod, lojas, quem){
   if (!window.jspdf) await loadScript(ESC_JSPDF);
   const { jsPDF } = window.jspdf, paisagem = mod === "loja" || mod === "hora";
@@ -4793,6 +4800,565 @@ async function escGerarPdf(mod, lojas, quem){
   const nome = `Escala ${({ loja: "quadro", ficha: "ficha", hora: "horarios", dom: "domingos" })[mod]} ${lojas.length > 1 ? "todas" : lojas[0]} ${ESC.mes}.pdf`;
   return { blob: doc.output("blob"), nome, doc };
 }
+
+/* ----- assistente de furos e brechas da escala ----- */
+const escHM2 = m => `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}`;
+function escFuros(loja){
+  const P = escPessoasDa(loja), F = [], W = [1, 2, 3, 4, 5, 6];
+  const add = (g, t, x, acao) => F.push({ g, t, x, acao });
+  const segs = (p, d) => (p.semana[d] || {}).s || null;
+  // 1) cobertura por dia e setor
+  W.forEach(d => {
+    const porSetor = {};
+    P.forEach(p => { const H = escHorasDe(segs(p, d)); Object.entries(H).forEach(([s, set]) => { porSetor[s] = porSetor[s] || {}; set.forEach(h => { porSetor[s][h] = (porSetor[s][h] || 0) + 1; }); }); });
+    Object.entries(porSetor).forEach(([s, cont]) => {
+      const hs = Object.keys(cont).map(Number); const a = Math.min(...hs), b = Math.max(...hs) + 1;
+      const buracos = [], um = [];
+      if (s !== "Loja") return;   // online e depósito param no almoço; só o balcão precisa de cobertura contínua
+      for (let h = a; h < b; h++){ const n = cont[h] || 0; if (!n) buracos.push(h); else if (n === 1) um.push(h); }
+      const faixas = L => { const o = []; L.forEach(h => { const u = o[o.length - 1]; if (u && u[1] === h) u[1] = h + 1; else o.push([h, h + 1]); }); return o.map(([x, y]) => `${x}h–${y}h`).join(", "); };
+      const nome = s === "Loja" ? "balcão" : s === "Online" ? "online" : "depósito";
+      if (buracos.length) add("alta", `${ESC_DIAS[d]}: ninguém no ${nome}`, `Das ${faixas(buracos)} não tem ninguém escalado.`, { aba: "hora", setor: s, d });
+      if (um.length) add("media", `${ESC_DIAS[d]}: só 1 pessoa no balcão`, `Das ${faixas(um)} fica uma pessoa só (sem cobertura para intervalo ou falta).`, { aba: "hora", setor: s, d });
+    });
+  });
+  // 2) jornada, intervalo, interjornada e folga por pessoa
+  P.forEach(p => {
+    const jor = [], semInt = [], intCurto = [], intLongo = [], vazio = [];
+    W.forEach(d => { const w = p.semana[d] || {};
+      if (w.vazio){ vazio.push(ESC_DCURTO[d]); return; } if (!w.s) return;
+      const t = escTotal(w.s); if (t !== 504) jor.push(`${ESC_DCURTO[d]} ${escHM2(t)}`);
+      const M = escMarcos(w.s), it = M.find(x => x.k === "Intervalo"), vo = M.find(x => x.k === "Volta");
+      if (!it && t > 360) semInt.push(ESC_DCURTO[d]);
+      if (it && vo){ const g = escMin(vo.h) - escMin(it.h); if (g < 60) intCurto.push(`${ESC_DCURTO[d]} ${g} min`); else if (g > 120) intLongo.push(`${ESC_DCURTO[d]} ${escHM2(g)}`); } });
+    const ac = d => ({ pessoa: p.chave, d });
+    const primeiroDia = L => W.find(d => L.some(x => x.startsWith(ESC_DCURTO[d]))) || 1;
+    if (semInt.length) add("alta", `${p.apelido}: jornada sem intervalo`, `${semInt.join(", ")}: mais de 6h corridas sem intervalo. A CLT pede no mínimo 1h de intervalo.`, ac(primeiroDia(semInt)));
+    if (intCurto.length) add("alta", `${p.apelido}: intervalo menor que 1h`, intCurto.join(", ") + ".", ac(primeiroDia(intCurto)));
+    if (jor.length) add("media", `${p.apelido}: jornada diferente de 8h24`, jor.join(" · ") + ".", ac(primeiroDia(jor)));
+    if (vazio.length) add("media", `${p.apelido}: dias sem horário`, `${vazio.join(", ")} estão sem horário e sem folga marcada.`, ac(W.find(d => (p.semana[d] || {}).vazio)));
+    if (intLongo.length) add("baixa", `${p.apelido}: intervalo maior que 2h`, `${intLongo.join(", ")}. Acima de 2h precisa de acordo escrito.`, ac(primeiroDia(intLongo)));
+    // interjornada (11h entre um dia e outro)
+    for (let d = 1; d < 6; d++){ const a = segs(p, d), b = segs(p, d + 1); if (!a || !b) continue;
+      const desc = 24 * 60 - escMin(a[a.length - 1][1]) + escMin(b[0][0]);
+      if (desc < 660) add("alta", `${p.apelido}: descanso curto entre ${ESC_DCURTO[d]} e ${ESC_DCURTO[d + 1]}`, `Sai às ${a[a.length - 1][1]} e entra às ${b[0][0]}: só ${escHM2(desc)} de descanso (mínimo 11h).`, ac(d + 1)); }
+    // folga semanal
+    const folgas = W.filter(d => (p.semana[d] || {}).folga && !(p.semana[d] || {}).vazio).length;
+    if (!folgas && !vazio.length && escDomingos(ESC.mes).some(d => p.datas[d] && p.datas[d].trab)) add("media", `${p.apelido}: sem folga fixa na semana`, "Trabalha de segunda a sábado e também em domingo do mês. Confira a folga da semana do domingo.", { aba: "dom" });
+    if (!p.colaborador_id) add("media", `${p.apelido}: sem cadastro no app`, "Não vê a própria escala nem bate ponto até ser ligado ao cadastro.", { vin: true });
+  });
+  // 3) domingos
+  const D = escDomingos(ESC.mes), hd = (ESC.regras.domingo || {})[loja];
+  D.forEach(d => { const T = P.filter(p => p.datas[d] && p.datas[d].trab);
+    T.filter(p => !p.datas[d].fp || p.datas[d].fp === "a definir").forEach(p => add("alta", `${p.apelido}: folga do domingo ${escDdMm(d)} não definida`, "Quem trabalha no domingo precisa de uma folga na semana.", { aba: "dom" }));
+    if (!T.length) add("baixa", `Domingo ${escDdMm(d)} sem ninguém escalado`, "Se a loja abre nesse domingo, escale quem vai trabalhar.", { aba: "dom" }); });
+  if (D.some(d => P.some(p => p.datas[d] && p.datas[d].trab)) && !hd) add("media", "Horário do domingo não definido", "Quem trabalha no domingo vê “horário a confirmar”.", { aba: "dom" });
+  // 4) muita gente de folga no mesmo dia
+  W.forEach(d => { const f = P.filter(p => (p.semana[d] || {}).folga && !(p.semana[d] || {}).vazio); if (P.length >= 5 && f.length / P.length >= .34) add("baixa", `${ESC_DIAS[d]}: ${f.length} pessoas de folga`, f.map(p => p.apelido).join(", ") + ".", { aba: "tempo", d }); });
+  const ord = { alta: 0, media: 1, baixa: 2 };
+  return F.sort((a, b) => ord[a.g] - ord[b.g]);
+}
+function escFurosFolha(){
+  const L = escLoja, F = escFuros(L), n = g => F.filter(f => f.g === g).length;
+  const cor = { alta: ["#FDE3E1", "#A50E13", "Importante"], media: ["#FFF0C2", "#6B4500", "Atenção"], baixa: ["#EEF2F7", "#3B4A5E", "Dica"] };
+  const ov = folha(`<span class="tag y">Furos e brechas · ${esc(L)}</span>
+    <div class="pt-sum" style="margin-top:12px"><div class="r"><b>${n("alta")}</b><small>importantes</small></div><div class="a"><b>${n("media")}</b><small>atenção</small></div><div><b>${n("baixa")}</b><small>dicas</small></div><div class="v"><b>${escPessoasDa(L).length}</b><small>pessoas</small></div></div>
+    <div class="ex-lista" style="max-height:58vh;overflow:auto">${F.length ? F.map((f, i) => `<button data-i="${i}" style="display:block;width:100%;text-align:left;border:0;border-radius:16px;padding:11px 13px;background:${cor[f.g][0]};color:${cor[f.g][1]};font-family:inherit;cursor:pointer">
+        <small style="font-size:10.5px;font-weight:900;letter-spacing:.06em">${cor[f.g][2].toUpperCase()}</small><b style="display:block;font-size:14.5px;margin:2px 0">${esc(f.t)}</b><span style="font-size:13px;line-height:1.35;display:block">${esc(f.x)}</span><small style="font-weight:800;opacity:.8">Toque para resolver ›</small></button>`).join("")
+      : `<div class="ex-vazio">✅ Nenhum furo encontrado nesta loja.</div>`}</div>
+    <p style="font-size:11.5px;color:var(--muted);margin:10px 2px 0">Regras usadas: jornada de 8h24, intervalo de 1h a 2h quando passa de 6h, 11h de descanso entre um dia e outro e uma folga na semana de quem trabalha no domingo.</p>`);
+  ov.querySelectorAll("[data-i]").forEach(b => b.onclick = () => { const a = F[+b.dataset.i].acao; ov.remove();
+    if (a.vin) return escVincularFolha();
+    if (a.pessoa){ escAba = "pessoa"; desenhaEsc(); return escEditar(ESC.pessoas.find(p => p.chave === a.pessoa), a.d); }
+    if (a.aba === "hora"){ escAba = "hora"; if (a.setor) escSetorH = a.setor; desenhaEsc(); return; }
+    if (a.aba === "tempo"){ escAba = "tempo"; escTlData = null; if (a.d) escDiaTl = a.d; desenhaEsc(); return; }
+    escAba = a.aba || "pessoa"; desenhaEsc(); });
+}
+/* ----- replicar a escala para outro mês ----- */
+function escReplicar(){
+  const base = new Date(ESC.mes + "-15T12:00:00"), M = [1, 2, 3].map(i => { const x = new Date(base); x.setMonth(x.getMonth() + i); return escISO(x).slice(0, 7); });
+  let alvo = M[0], hor = false, dom = true;
+  const ov = folha(`<span class="tag y">Replicar escala de ${escMesNome(ESC.mes)}</span>
+    <p style="font-size:13px;color:var(--muted);margin:10px 2px 0">Copia as ${ESC.pessoas.length} pessoas das ${escLojasDe().length} lojas (com o cadastro ligado) para o mês escolhido.</p>
+    <div class="vf-sec">PARA QUAL MÊS</div><div class="es-lj" id="rpM">${M.map(m => `<button data-m="${m}">${escMesNome(m)}${(ESC.meses || []).includes(m) ? " ⚠️" : ""}</button>`).join("")}</div>
+    <div class="vf-sec">HORÁRIOS</div><div class="pd-seg" id="rpH"><button data-h="0">Zerados</button><button data-h="1">Copiar a semana</button></div>
+    <p id="rpHx" style="font-size:12.5px;color:var(--muted);margin:6px 2px 0"></p>
+    <label style="display:flex;gap:10px;align-items:center;margin:12px 2px 0;font-size:14px"><input type="checkbox" id="rpD" checked style="width:18px;height:18px;accent-color:var(--red)">Manter o horário de domingo de cada loja</label>
+    <div id="rpAv"></div>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="rpNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="rpOk" style="font-size:15px;padding:12px">${svg("cal")}Replicar</button></div>`);
+  const q = s => ov.querySelector(s);
+  const pinta = () => {
+    q("#rpM").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.m === alvo));
+    q("#rpH").querySelectorAll("button").forEach(b => b.classList.toggle("on", (b.dataset.h === "1") === hor));
+    q("#rpHx").textContent = hor ? "Copia os horários de segunda a sábado e as folgas. Domingos e trocas de datas não são copiados." : "Só os nomes. Todos os dias ficam sem horário para o Pedro preencher.";
+    q("#rpAv").innerHTML = (ESC.meses || []).includes(alvo) ? `<div class="es-alerta" style="background:#FDE3E1;color:#A50E13">${escMesNome(alvo)} já tem escala. Replicar substitui a escala inteira desse mês.</div>` : "";
+  };
+  q("#rpM").querySelectorAll("button").forEach(b => b.onclick = () => { alvo = b.dataset.m; pinta(); });
+  q("#rpH").querySelectorAll("button").forEach(b => b.onclick = () => { hor = b.dataset.h === "1"; pinta(); });
+  q("#rpNo").onclick = () => ov.remove();
+  q("#rpOk").onclick = async () => { const bt = q("#rpOk"); bt.disabled = true; dom = q("#rpD").checked;
+    const vazio = () => { const o = {}; [1, 2, 3, 4, 5, 6].forEach(d => o[d] = { folga: true, vazio: true }); o[0] = { folga: true }; return o; };
+    const pessoas = ESC.pessoas.map(p => { const s = hor ? JSON.parse(JSON.stringify(p.semana)) : vazio(); if (hor && p.semana.fd != null) s.fd = p.semana.fd;
+      return { chave: p.chave, loja: p.loja, apelido: p.apelido, colaborador_id: p.colaborador_id || null, ordem: p.ordem, semana: s, datas: {} }; });
+    const regras = dom ? { domingo: Object.assign({}, ESC.regras.domingo || {}) } : {};
+    try{ await rpc("esc_salvar_mes", { p_token: SESSION.token, p_mes: alvo, p_pessoas: pessoas, p_notas: [], p_regras: regras, p_fonte: `Cópia de ${escMesNome(ESC.mes)}` });
+      ov.remove(); toast(`Escala de ${escMesNome(alvo)} criada com ${pessoas.length} pessoas.`); await carregaEsc(alvo); escAba = "pessoa"; desenhaEsc(); }
+    catch(e){ bt.disabled = false; toast(msgErro(e)); } };
+  pinta();
+}
+
+/* ===== PONTO: registro interno de presença (raio da loja + digital/Face ID ou senha + selfie opcional) ===== */
+ICO.digital = '<path d="M12 11v3a6 6 0 0 1-1.2 3.6"/><path d="M8.5 7.7A5 5 0 0 1 17 11v1.5M7 11a5 5 0 0 1 .3-1.7"/><path d="M14.5 14.5c0 2-.6 3.9-1.6 5.5M5 18a10 10 0 0 0 2-6 5 5 0 0 1 .2-1.5M4 7.5A9 9 0 0 1 20 11v1"/>';
+ICO.pino = '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>';
+const PT_TIPOS = { entrada: "Entrada", intervalo: "Intervalo", volta: "Volta", saida: "Saída" };
+const PT_ORDEM = ["entrada", "intervalo", "volta", "saida"];
+const ptTipoDe = k => ({ Entrada: "entrada", Intervalo: "intervalo", Volta: "volta", "Saída": "saida" })[k] || String(k).toLowerCase();
+Object.assign(ERROS, { PONTO_SENHA: "Senha errada.", PONTO_VERIFICAR: "Confirme com a digital, o Face ID ou a senha.", PONTO_GPS: "Não consegui pegar sua localização.",
+  PONTO_SEM_LOJA: "A localização da loja ainda não foi cadastrada. Avise o Pedro.", PONTO_FOTO: "Esta loja pede uma selfie para bater o ponto.",
+  PONTO_REPETIDO: "Você acabou de bater esse ponto.", PONTO_DATA: "Data inválida (até 7 dias atrás).", PONTO_MOTIVO: "Escreva o motivo.", PONTO_TIPO: "Escolha o tipo da batida." });
+let PONTO = null, PTG = { aba: "hoje", loja: null, rel: null, pessoa: null, pend: [] };
+const ptLocal = q => { const d = new Date(q), s = d.toLocaleString("sv-SE", { timeZone: "America/Fortaleza", hour12: false }); return { iso: s.slice(0, 10), hm: s.slice(11, 16), min: +s.slice(11, 13) * 60 + +s.slice(14, 16) }; };
+const ptDist = m => m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1).replace(".", ",")} km`;
+function ptHaversine(a, b, c, d){ const r = x => x * Math.PI / 180, R = 6371000, h = Math.sin(r(c - a) / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(r(d - b) / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
+document.head.insertAdjacentHTML("beforeend", `<style>
+  .es-home .tl em{display:block;font-style:normal;font-size:10.5px;font-weight:800;color:#118A3E;margin-top:1px} .es-home .tl em.f{color:var(--red)}
+  .es-home .tl > div.falta i{background:var(--card);box-shadow:0 0 0 3px var(--red) inset}
+  .pt-box{margin-top:12px;display:grid;gap:8px}
+  .pt-bater{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;border:0;border-radius:18px;padding:15px;font:900 16.5px inherit;font-family:inherit;cursor:pointer;background:var(--red);color:#fff;box-shadow:0 8px 20px rgba(215,20,26,.28)}
+  .pt-bater svg{width:22px;height:22px} .bigbtn:disabled{opacity:.45;filter:grayscale(.4);cursor:not-allowed} .pt-bater small{font-weight:700;opacity:.85;font-size:12.5px}
+  .pt-esq{border:0;background:none;color:var(--muted);font:700 13px inherit;font-family:inherit;cursor:pointer;text-decoration:underline;padding:2px}
+  .pt-falta{background:#FDE3E1;color:#A50E13;border-radius:14px;padding:10px 12px;font-size:13px;font-weight:700;display:flex;gap:10px;align-items:center}
+  .pt-falta button{margin-left:auto;flex:none;border:0;border-radius:10px;padding:8px 10px;background:#A50E13;color:#fff;font:800 12.5px inherit;font-family:inherit;cursor:pointer}
+  body.escuro .pt-falta{background:#3A1214;color:#FF8A8E}
+  .pt-loc{display:flex;gap:12px;align-items:center;border-radius:16px;padding:12px 14px;background:var(--bg);margin-top:12px}
+  .pt-loc i{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:#E3F4E8;color:#118A3E}
+  .pt-loc i svg{width:22px;height:22px} .pt-loc.ruim i{background:#FDE3E1;color:#A50E13} .pt-loc.esp i{background:#FFF0C2;color:#8A5A00}
+  .pt-loc b{display:block;font-size:14.5px} .pt-loc small{color:var(--muted);font-size:12px}
+  .pt-tipos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .pt-tipos button{border:2px solid #E3DFD8;background:var(--card);border-radius:12px;padding:10px 2px;font:800 12.5px inherit;font-family:inherit;color:var(--ink);cursor:pointer}
+  .pt-tipos button.on{border-color:var(--red);background:#FFF5F5} .pt-tipos button.ja{opacity:.45;text-decoration:line-through}
+  body.escuro .pt-tipos button{border-color:#34343A} body.escuro .pt-tipos button.on{background:#3A1214;border-color:#FF6B70}
+  .pt-ok{text-align:center;padding:18px 6px 6px} .pt-ok .c{width:76px;height:76px;border-radius:50%;background:#118A3E;color:#fff;display:grid;place-items:center;margin:0 auto 12px;animation:ptPop .4s cubic-bezier(.2,1.4,.4,1)}
+  .pt-ok .c svg{width:40px;height:40px} .pt-ok b{display:block;font-size:20px} .pt-ok p{margin:6px 0 0;color:var(--muted);font-size:13.5px}
+  @keyframes ptPop{from{transform:scale(.4);opacity:0}to{transform:none;opacity:1}}
+  .pt-mini{display:block;font-size:11.5px;font-weight:800;color:#118A3E;margin-top:2px} .pt-mini.f{color:var(--red)} .pt-mini.p{color:#8A5A00}
+  #viewPonto{max-width:620px;margin:0 auto;padding:0 16px calc(28px + var(--safe-bot,0px));width:100%;box-sizing:border-box;min-width:0}
+  body.desk.sb-on #viewPonto{max-width:1240px!important;padding-top:8px}
+  .pt-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 12px}
+  .pt-sum div{background:var(--card);border-radius:16px;padding:10px 8px;text-align:center} .pt-sum b{display:block;font-size:22px;line-height:1.1} .pt-sum small{font-size:11px;color:var(--muted);font-weight:700}
+  .pt-sum .v b{color:#118A3E} .pt-sum .a b{color:#B34700} .pt-sum .r b{color:var(--red)}
+  .pt-hoje{display:grid;gap:8px} body.desk.sb-on .pt-hoje{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pt-ln{background:var(--card);border-radius:18px;padding:12px 14px}
+  .pt-ln .t{display:flex;justify-content:space-between;gap:8px;align-items:baseline} .pt-ln .t b{font-size:15px} .pt-ln .t small{color:var(--muted);font-size:12px}
+  .pt-mk{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
+  .pt-mk span{border-radius:10px;padding:6px 4px;text-align:center;font-size:12px;font-weight:800;background:var(--bg);color:var(--muted);line-height:1.25}
+  .pt-mk span small{display:block;font-size:10px;font-weight:700;letter-spacing:.03em}
+  .pt-mk .ok{background:#E3F4E8;color:#0C5A2A} .pt-mk .at{background:#FFF0C2;color:#6B4500} .pt-mk .f{background:#FDE3E1;color:#A50E13} .pt-mk .pd{background:#EDE7FF;color:#4B2CA0}
+  body.escuro .pt-mk .ok{background:#0F2A18;color:#7EE2A2} body.escuro .pt-mk .at{background:#3A3000;color:#FFE27A} body.escuro .pt-mk .f{background:#3A1214;color:#FF8A8E} body.escuro .pt-mk .pd{background:#241A45;color:#C7B6FF}
+  .pt-tab td{font-size:12.5px} .pt-tab td.s{font-weight:900} .pt-tab .pos{color:#118A3E} .pt-tab .neg{color:var(--red)}
+  .pt-b{display:inline-block;border:0;border-radius:8px;padding:3px 6px;margin:1px;font:800 11.5px inherit;font-family:inherit;background:var(--bg);color:var(--ink);cursor:pointer}
+  .pt-b.aj{box-shadow:0 0 0 1.5px #7C5CFF inset} .pt-b.pd{background:#EDE7FF;color:#4B2CA0} .pt-b.at{background:#FFF0C2;color:#6B4500}
+  .pt-b:disabled{cursor:default}
+  .pt-add{border:1.5px dashed #D8D2C9;background:none;border-radius:8px;padding:2px 7px;font:800 11.5px inherit;font-family:inherit;color:var(--muted);cursor:pointer}
+  .pt-lj{background:var(--card);border-radius:20px;padding:14px;display:grid;gap:8px}
+  .pt-lj .t{display:flex;align-items:center;gap:10px} .pt-lj .t b{flex:1;font-size:15.5px}
+  .pt-hist{font-size:12px;color:var(--muted);background:var(--bg);border-radius:10px;padding:8px 10px;margin-top:8px;line-height:1.4}
+</style>`);
+/* ----- dados do funcionário ----- */
+async function carregaPontoMeu(forca){
+  if (!SESSION) return null;
+  if (PONTO && !forca && Date.now() - PONTO._t < 45000) return PONTO;
+  const h = escHojeISO(), d0 = new Date(h + "T12:00:00"); d0.setDate(d0.getDate() - 35);
+  try{ PONTO = await rpc("ponto_meu", { p_token: SESSION.token, p_de: escISO(d0), p_ate: h }); PONTO._t = Date.now(); }catch(e){ PONTO = PONTO || { batidas: [], lojas: [] }; }
+  return PONTO;
+}
+function ptBatidasDia(iso, lista){
+  const o = {};
+  (lista || (PONTO && PONTO.batidas) || []).forEach(b => { if (b.status !== "valida" && b.status !== "pendente") return; const l = ptLocal(b.quando); if (l.iso !== iso) return;
+    if (!o[b.tipo] || (o[b.tipo].pend && b.status === "valida")) o[b.tipo] = { hm: l.hm, min: l.min, pend: b.status === "pendente", b }; });
+  return o;
+}
+function ptProximo(M){
+  const B = ptBatidasDia(escHojeISO()), seq = M && M.length ? M.map(x => ptTipoDe(x.k)) : PT_ORDEM;
+  return seq.find(t => !B[t]) || null;
+}
+/* o que falta de ontem (e dos últimos dias) */
+function ptFaltando(){
+  const p = typeof escMinhaLinha === "function" && escMinhaLinha(); if (!p || !PONTO) return null;
+  const h = escHojeISO();
+  for (let i = 1; i <= 3; i++){ const x = new Date(h + "T12:00:00"); x.setDate(x.getDate() - i); const iso = escISO(x); if (iso.slice(0, 7) !== ESCMINHA.mes) break;
+    const d = escDia(p, iso, ESCMINHA.regras || {}); if (d.tipo !== "trab") continue;
+    const B = ptBatidasDia(iso), F = escMarcos(d.s).filter(m => !B[ptTipoDe(m.k)]);
+    if (F.length) return { iso, faltam: F.map(m => ({ tipo: ptTipoDe(m.k), k: m.k, h: m.h })) }; }
+  return null;
+}
+function ptHomeHtml(M, agora){
+  if (!PONTO) return "";
+  const prox = M ? ptProximo(M) : null, F = ptFaltando();
+  const fal = F ? `<div class="pt-falta">⚠️ ${F.iso === escISO(new Date(new Date(escHojeISO() + "T12:00:00").getTime() - 864e5)) ? "Ontem" : ESC_DCURTO[new Date(F.iso + "T12:00:00").getDay()] + " " + escDdMm(F.iso)} ficou faltando: ${F.faltam.map(f => f.k.toLowerCase()).join(", ")}<button data-ptesq="${F.iso}|${F.faltam[0].tipo}">Informar</button></div>` : "";
+  const bt = prox ? `<button class="pt-bater" data-ptbat="${prox}">${svg("digital")}<span>Bater ponto · ${PT_TIPOS[prox]}</span></button>` : (M ? `<div class="pt-falta" style="background:#E3F4E8;color:#0C5A2A">✅ Todas as batidas de hoje feitas.</div>` : "");
+  return `<div class="pt-box">${fal}${bt}${M ? `<div style="text-align:center"><button class="pt-esq" data-ptesq="${escHojeISO()}|${prox || "saida"}">Esqueci de bater / estou fora da loja</button></div>` : ""}</div>`;
+}
+function ptLigaHome(el){
+  el.querySelectorAll("[data-ptbat]").forEach(b => b.onclick = () => ptBater(b.dataset.ptbat));
+  el.querySelectorAll("[data-ptesq]").forEach(b => b.onclick = () => { const [iso, t] = b.dataset.ptesq.split("|"); ptEsqueci(iso, t); });
+}
+function ptMiniDia(iso){
+  if (!PONTO) return "";
+  const B = ptBatidasDia(iso), T = PT_ORDEM.filter(t => B[t]);
+  if (!T.length) return iso < escHojeISO() && typeof escMinhaLinha === "function" && escMinhaLinha() && escDia(escMinhaLinha(), iso, ESCMINHA.regras || {}).tipo === "trab" ? `<i class="pt-mini f" style="font-style:normal">sem batidas</i>` : "";
+  return `<i class="pt-mini ${T.some(t => B[t].pend) ? "p" : ""}" style="font-style:normal">✓ ${T.map(t => B[t].hm + (B[t].pend ? "⏳" : "")).join(" · ")}</i>`;
+}
+/* ----- confirmar identidade: digital/Face ID (app ou navegador) ou senha ----- */
+const LS_BIO = "fmp_bio";
+const ptB64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const ptDeB64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+async function ptBioDisponivel(){
+  const NB = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.NativeBiometric;
+  if (NB){ try{ const r = await NB.isAvailable(); if (r && r.isAvailable) return "nativo"; }catch(e){} }
+  try{ if (window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()) return "web"; }catch(e){}
+  return null;
+}
+async function ptBioVerificar(modo){
+  if (modo === "nativo"){ await window.Capacitor.Plugins.NativeBiometric.verifyIdentity({ reason: "Confirmar o ponto", title: "Bater ponto", subtitle: SESSION.nome, description: "Use a digital ou o rosto" }); return true; }
+  const reg = lsGet(LS_BIO) || {}, ch = crypto.getRandomValues(new Uint8Array(32));
+  let id = reg[SESSION.usuario];
+  if (!id){
+    const c = await navigator.credentials.create({ publicKey: { challenge: ch, rp: { name: "Farmácia Mais Popular" }, user: { id: new TextEncoder().encode(SESSION.usuario), name: SESSION.usuario, displayName: SESSION.nome },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" }, timeout: 60000 } });
+    reg[SESSION.usuario] = id = ptB64(c.rawId); lsSet(LS_BIO, reg); return true;
+  }
+  await navigator.credentials.get({ publicKey: { challenge: ch, allowCredentials: [{ type: "public-key", id: ptDeB64(id) }], userVerification: "required", timeout: 60000 } });
+  return true;
+}
+function ptGps(){
+  return new Promise((ok, err) => { if (!navigator.geolocation) return err(new Error("PONTO_GPS"));
+    navigator.geolocation.getCurrentPosition(p => ok(p.coords), e => err(e), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }); });
+}
+/* ----- bater o ponto ----- */
+async function ptBater(tipoIni){
+  await carregaPontoMeu();
+  let tipo = tipoIni || ptProximo() || "entrada", pos = null, foto = null, perto = null, bio = await ptBioDisponivel();
+  const B = ptBatidasDia(escHojeISO());
+  const ov = folha(`<span class="tag y">Bater ponto</span>
+    <div class="pt-loc esp" id="ptLoc"><i>${svg("pino")}</i><div><b>Verificando sua localização…</b><small>Deixe o GPS ligado</small></div></div>
+    <div class="vf-sec">QUAL BATIDA</div><div class="pt-tipos" id="ptT">${PT_ORDEM.map(t => `<button data-t="${t}" class="${B[t] ? "ja" : ""}">${PT_TIPOS[t]}</button>`).join("")}</div>
+    <label class="pd-fotobox" id="ptFb" style="margin-top:12px">${svg("camera")}<span>Selfie (opcional)</span><input type="file" accept="image/*" capture="user" hidden id="ptArq"></label>
+    <div id="ptSenha" class="ex-f" style="margin-top:12px;display:${bio ? "none" : ""}"><label>Confirme com a senha do app<input type="password" id="ptPw" autocomplete="current-password" inputmode="text"></label></div>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="ptNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="ptOk" style="font-size:15px;padding:12px" disabled>${svg(bio ? "digital" : "ok")}${bio ? "Confirmar com digital" : "Bater ponto"}</button></div>
+    <div style="text-align:center;margin-top:10px"><button class="pt-esq" id="ptEsq">Esqueci de bater / estou fora da loja</button>${bio ? ` · <button class="pt-esq" id="ptUsaSenha">Usar senha</button>` : ""}</div>`);
+  const q = s => ov.querySelector(s);
+  const pintaT = () => q("#ptT").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === tipo));
+  q("#ptT").querySelectorAll("button").forEach(b => b.onclick = () => { tipo = b.dataset.t; pintaT(); }); pintaT();
+  q("#ptNo").onclick = () => ov.remove();
+  q("#ptEsq").onclick = () => { ov.remove(); ptEsqueci(escHojeISO(), tipo); };
+  if (q("#ptUsaSenha")) q("#ptUsaSenha").onclick = () => { bio = null; q("#ptSenha").style.display = ""; q("#ptOk").innerHTML = `${svg("ok")}Bater ponto`; q("#ptPw").focus(); };
+  q("#ptArq").onchange = async e => { const f = e.target.files[0]; if (!f) return; try{ foto = await ptComprime(f); q("#ptFb span").textContent = "Selfie pronta"; let im = q("#ptFb img"); if (!im){ im = document.createElement("img"); q("#ptFb").appendChild(im); } im.src = foto; }catch(er){ toast("Não consegui ler a foto."); } };
+  const loc = async () => {
+    const L = q("#ptLoc"); if (!L) return; L.className = "pt-loc esp"; L.innerHTML = `<i>${svg("pino")}</i><div><b>Verificando sua localização…</b><small>Deixe o GPS ligado</small></div>`;
+    try{ pos = await ptGps(); }catch(e){ L.className = "pt-loc ruim"; L.innerHTML = `<i>${svg("pino")}</i><div><b>Sem localização</b><small>Ligue o GPS e permita a localização para o app. <a href="#" id="ptDe">Tentar de novo</a></small></div>`; q("#ptDe").onclick = ev => { ev.preventDefault(); loc(); }; return; }
+    const lojas = (PONTO && PONTO.lojas) || [];
+    if (!lojas.length){ L.className = "pt-loc ruim"; L.innerHTML = `<i>${svg("pino")}</i><div><b>Loja sem localização cadastrada</b><small>Avise o Pedro para cadastrar.</small></div>`; return; }
+    perto = lojas.map(l => Object.assign({ d: ptHaversine(pos.latitude, pos.longitude, l.lat, l.lng) }, l)).sort((a, b) => a.d - b.d)[0];
+    const dentro = perto.d <= perto.raio + Math.min(pos.accuracy || 0, 30);
+    L.className = "pt-loc " + (dentro ? "" : "ruim");
+    L.innerHTML = `<i>${svg("pino")}</i><div><b>${dentro ? `Você está na loja ${esc(perto.loja)} ✓` : `Você está a ${ptDist(perto.d)} da loja ${esc(perto.loja)}`}</b><small>${dentro ? `${ptDist(perto.d)} da loja · precisão de ${Math.round(pos.accuracy)} m` : `Precisa estar a até ${perto.raio} m. <a href="#" id="ptDe">Tentar de novo</a>`}</small></div>`;
+    const de = q("#ptDe"); if (de) de.onclick = ev => { ev.preventDefault(); loc(); };
+    q("#ptOk").disabled = !dentro;
+    if (perto.exige_foto) q("#ptFb span").textContent = foto ? "Selfie pronta" : "Selfie (obrigatória nesta loja)";
+  };
+  loc();
+  q("#ptOk").onclick = async () => {
+    if (perto && perto.exige_foto && !foto) return toast("Esta loja pede uma selfie.");
+    const b = q("#ptOk"); b.disabled = true;
+    let verif = "senha", senha = null;
+    try{
+      if (bio){ await ptBioVerificar(bio); verif = "biometria"; }
+      else { senha = q("#ptPw").value; if (!senha){ b.disabled = false; return toast("Digite a senha do app."); } }
+      const r = await rpc("ponto_bater", { p_token: SESSION.token, p_tipo: tipo, p_lat: pos.latitude, p_lng: pos.longitude, p_prec: Math.round(pos.accuracy || 0), p_foto: foto, p_verif: verif, p_senha: senha });
+      const l = new Date(r.quando).toLocaleTimeString("pt-BR", { timeZone: "America/Fortaleza" });
+      ov.querySelector(".sheet").innerHTML = `<div class="pt-ok"><div class="c">${svg("ok")}</div><b>${PT_TIPOS[r.tipo]} registrada</b><p>${l} · ${esc(r.loja)} · ${ptDist(r.dist)} da loja</p><p style="font-size:12px">Hora do servidor. Registro interno de presença.</p></div><button class="bigbtn btn-red" style="margin-top:14px;font-size:15px;padding:12px" id="ptFim">Pronto</button>`;
+      ov.querySelector("#ptFim").onclick = () => ov.remove();
+      await carregaPontoMeu(true); pintaEscHome();
+    }catch(e){
+      b.disabled = false;
+      const m = String(e && e.message || e);
+      if (/NotAllowed|AbortError|cancel/i.test(m) || (e && e.name === "NotAllowedError")) return toast("Digital cancelada. Tente de novo ou use a senha.");
+      const lg = m.match(/PONTO_LONGE:(\d+)/); if (lg) return toast(`Você está a ${ptDist(+lg[1])} da loja.`);
+      toast(msgErro(e));
+    }
+  };
+}
+function ptComprime(file){
+  return new Promise((res, rej) => { const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { const s = Math.min(1, 640 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL("image/jpeg", 0.6)); };
+    im.onerror = rej; im.src = u; });
+}
+/* ----- esqueci de bater: vira pedido para aprovação ----- */
+function ptEsqueci(iso, tipoIni){
+  let tipo = tipoIni || "saida";
+  const p = typeof escMinhaLinha === "function" && escMinhaLinha();
+  const sug = () => { if (!p) return ""; const d = escDia(p, iso || escHojeISO(), (ESCMINHA && ESCMINHA.regras) || {}); if (d.tipo !== "trab") return ""; const m = escMarcos(d.s).find(x => ptTipoDe(x.k) === tipo); return m ? m.h : ""; };
+  const d7 = new Date(escHojeISO() + "T12:00:00"); d7.setDate(d7.getDate() - 7);
+  const ov = folha(`<span class="tag y">Esqueci de bater</span>
+    <p style="font-size:13px;color:var(--muted);margin:10px 2px 0">Informe o horário certo. Vai para o Pedro ou para o gerente aprovar e fica marcado no relatório.</p>
+    <div class="vf-sec">QUAL BATIDA</div><div class="pt-tipos" id="ptT">${PT_ORDEM.map(t => `<button data-t="${t}">${PT_TIPOS[t]}</button>`).join("")}</div>
+    <div class="ex-f" style="margin-top:12px"><div class="row" style="gap:8px;margin:0"><label style="flex:1">Dia<input type="date" id="ptD" value="${iso || escHojeISO()}" min="${escISO(d7)}" max="${escHojeISO()}"></label>
+      <label style="flex:1">Horário<input type="time" id="ptH" value="${sug()}"></label></div>
+    <label>Motivo *<textarea id="ptM" maxlength="300" placeholder="Ex.: Esqueci de bater na saída, saí às 17:24"></textarea></label></div>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="ptNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="ptOk" style="font-size:15px;padding:12px">${svg("enviar")}Enviar</button></div>`);
+  const q = s => ov.querySelector(s);
+  const pintaT = () => q("#ptT").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === tipo));
+  q("#ptT").querySelectorAll("button").forEach(b => b.onclick = () => { tipo = b.dataset.t; pintaT(); const s = sug(); if (s) q("#ptH").value = s; }); pintaT();
+  q("#ptD").onchange = () => { iso = q("#ptD").value; const s = sug(); if (s) q("#ptH").value = s; };
+  q("#ptNo").onclick = () => ov.remove();
+  q("#ptOk").onclick = async () => { const d = q("#ptD").value, h = q("#ptH").value, m = q("#ptM").value.trim();
+    if (!d || !h) return toast("Informe o dia e o horário."); if (m.length < 4) return toast("Escreva o motivo.");
+    try{ await rpc("ponto_esqueci", { p_token: SESSION.token, p_tipo: tipo, p_quando: `${d}T${h}:00-03:00`, p_motivo: m }); ov.remove(); toast("Pedido enviado. Fica ⏳ até ser aprovado."); await carregaPontoMeu(true); pintaEscHome(); }
+    catch(e){ toast(msgErro(e)); } };
+}
+
+/* ----- PONTO: tela de gestão (Pedro, Romeu e gerentes) ----- */
+NOVAS.push("viewPonto");
+document.querySelector(".app").insertAdjacentHTML("beforeend", `<main id="viewPonto" class="hidden">
+  <div class="h-top"><button class="rbtn js-menu" aria-label="Abrir menu">${svg("menu")}</button></div>
+  <div class="r-tit"><small>REGISTRO INTERNO DE PRESENÇA</small><h1>Ponto</h1><p id="ptSub"></p></div>
+  <div class="es-lj" id="ptLojas"></div>
+  <div class="ex-seg" id="ptSeg"></div>
+  <div id="ptCorpo"></div>
+</main>`);
+const ptEditor = () => !!(FUN && FUN.escala);
+async function abrePonto(aba){
+  await carregaFun();
+  if (!FUN.escala && !FUN.gerente){ return escMinhaFolha(); }
+  show("viewPonto"); if (aba) PTG.aba = aba;
+  document.getElementById("ptSub").textContent = "Carregando…";
+  await ptCarregaGestao();
+  desenhaPonto();
+}
+async function ptCarregaGestao(mes){
+  mes = mes || (PTG.esc && PTG.esc.mes) || escMesHoje();
+  const [a, m] = mes.split("-").map(Number), de = `${mes}-01`, ate = escISO(new Date(a, m, 0));
+  try{
+    if (ptEditor()){ const e = await rpc("esc_editor", { p_token: SESSION.token, p_mes: mes }); PTG.esc = { mes, pessoas: e.pessoas || [], regras: e.regras || {}, colaboradores: e.colaboradores || [] }; }
+    else { const e = await rpc("esc_loja", { p_token: SESSION.token, p_mes: mes }); PTG.esc = { mes, pessoas: e.pessoas || [], regras: e.regras || {}, colaboradores: [] }; PTG.loja = e.loja; }
+    const r = await rpc("ponto_relatorio", { p_token: SESSION.token, p_de: de, p_ate: ate, p_loja: null, p_colab: null });
+    PTG.bat = r.batidas || []; PTG.lojasGps = r.lojas || [];
+    PTG.pend = await rpc("ponto_pendentes", { p_token: SESSION.token }) || [];
+  }catch(e){ toast(msgErro(e)); PTG.esc = PTG.esc || { mes, pessoas: [], regras: {} }; PTG.bat = PTG.bat || []; }
+}
+const ptLojasG = () => { const L = [...new Set((PTG.esc.pessoas || []).map(p => p.loja))]; return LOJAS.filter(l => L.includes(l)); };
+const ptPessoas = loja => (PTG.esc.pessoas || []).filter(p => p.loja === loja && p.colaborador_id).sort((a, b) => a.ordem - b.ordem);
+const ptBatDe = (cid, lista) => (lista || PTG.bat || []).filter(b => b.colaborador_id === cid);
+/* cálculo do dia: escala x batidas (tolerância de 5 min por marcação e 10 no dia) */
+function ptCalcDia(p, iso, B){
+  const d = escDia(p, iso, PTG.esc.regras), M = d.tipo === "trab" ? escMarcos(d.s) : [];
+  const V = {}, P = [];
+  B.forEach(b => { const l = ptLocal(b.quando); if (l.iso !== iso) return; if (b.status === "pendente"){ P.push(Object.assign({ l }, b)); return; } if (b.status !== "valida") return; if (!V[b.tipo]) V[b.tipo] = Object.assign({ l }, b); });
+  const m = t => V[t] && V[t].l.min;
+  let trab = null;
+  if (m("entrada") != null){
+    if (m("intervalo") != null && m("volta") != null && m("saida") != null) trab = (m("intervalo") - m("entrada")) + (m("saida") - m("volta"));
+    else if (m("saida") != null && m("intervalo") == null && m("volta") == null) trab = m("saida") - m("entrada");
+  }
+  const esp = d.tipo === "trab" ? escTotal(d.s) : 0;
+  const marcos = M.map(x => { const t = ptTipoDe(x.k), v = V[t], dif = v ? v.l.min - escMin(x.h) : null; return { t, k: x.k, h: x.h, v, dif,
+    atraso: v && (t === "entrada" || t === "volta") && dif > 5 ? dif : 0, cedo: v && (t === "saida" || t === "intervalo") && dif < -5 ? -dif : 0 }; });
+  const faltam = marcos.filter(x => !x.v && (iso < escHojeISO() || escMin(x.h) + 10 < escAgoraMin())).map(x => x.t);
+  let saldo = trab != null ? trab - esp : null; if (saldo != null && Math.abs(saldo) <= 10) saldo = 0;
+  return { d, marcos, V, P, trab, esp, saldo, faltam, extra: d.tipo !== "trab" && Object.keys(V).length > 0 };
+}
+function ptResumoPessoa(p, dias){
+  const B = ptBatDe(p.colaborador_id), r = { dias: 0, atrasos: 0, minAtraso: 0, saidasCedo: 0, faltando: 0, saldo: 0, pend: 0, ajustes: 0, folgaTrab: 0, semBatida: 0 };
+  dias.forEach(iso => { const c = ptCalcDia(p, iso, B); if (c.d.tipo === "trab" && iso <= escHojeISO()){ r.dias++; if (!Object.keys(c.V).length && iso < escHojeISO()) r.semBatida++; }
+    c.marcos.forEach(x => { if (x.atraso){ r.atrasos++; r.minAtraso += x.atraso; } if (x.cedo) r.saidasCedo++; });
+    r.faltando += c.faltam.length; if (c.saldo) r.saldo += c.saldo; r.pend += c.P.length; if (c.extra) r.folgaTrab++;
+    Object.values(c.V).forEach(v => { if (v.ajustada) r.ajustes++; }); });
+  return r;
+}
+function desenhaPonto(){
+  const L = ptLojasG(); if (!PTG.loja || !L.includes(PTG.loja)) PTG.loja = L[0] || null;
+  const pend = PTG.pend.length;
+  document.getElementById("ptSub").textContent = `${escMesNome(PTG.esc.mes)} · registro interno, não substitui ponto oficial`;
+  const lj = document.getElementById("ptLojas");
+  lj.style.display = ptEditor() && L.length > 1 && PTG.aba !== "lojas" && PTG.aba !== "ped" ? "" : "none";
+  lj.innerHTML = L.map(l => `<button class="${l === PTG.loja ? "on" : ""}" data-l="${esc(l)}">${esc(l)}</button>`).join("");
+  lj.querySelectorAll("[data-l]").forEach(b => b.onclick = () => { PTG.loja = b.dataset.l; PTG.pessoa = null; desenhaPonto(); });
+  const abas = [["hoje", "Hoje"], ["ped", "Pedidos", pend], ["rel", "Relatório"]].concat(ptEditor() ? [["lojas", "Lojas"]] : []);
+  const seg = document.getElementById("ptSeg");
+  seg.innerHTML = abas.map(([k, t, n]) => `<button class="${PTG.aba === k ? "on" : ""}" data-a="${k}">${t}${n ? `<span class="ex-badge">${n}</span>` : ""}</button>`).join("");
+  seg.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { PTG.aba = b.dataset.a; PTG.pessoa = null; desenhaPonto(); });
+  const C = document.getElementById("ptCorpo");
+  ({ hoje: ptVerHoje, ped: ptVerPed, rel: ptVerRel, lojas: ptVerLojas })[PTG.aba](C);
+}
+/* --- hoje --- */
+function ptVerHoje(C){
+  const hoje = escHojeISO(), P = ptPessoas(PTG.loja), agora = escAgoraMin();
+  const R = P.map(p => ({ p, c: ptCalcDia(p, hoje, ptBatDe(p.colaborador_id)) })).filter(r => r.c.d.tipo === "trab" || r.c.extra);
+  const ent = R.filter(r => r.c.V.entrada).length, atr = R.filter(r => r.c.marcos.some(x => x.atraso)).length, sem = R.filter(r => r.c.faltam.length).length;
+  const fol = P.filter(p => escDia(p, hoje, PTG.esc.regras).tipo !== "trab").map(p => p.apelido);
+  C.innerHTML = `<div class="pt-sum"><div><b>${R.length}</b><small>escalados</small></div><div class="v"><b>${ent}</b><small>entraram</small></div><div class="a"><b>${atr}</b><small>atrasados</small></div><div class="r"><b>${sem}</b><small>sem bater</small></div></div>
+    <div class="pt-hoje">${R.length ? R.map(({ p, c }) => `<div class="pt-ln"><div class="t"><b>${esc(p.apelido)}</b><small>${c.d.tipo === "trab" ? escTurnoTxt(c.d.s) : "trabalhou na folga"}</small></div>
+      <div class="pt-mk">${(c.marcos.length ? c.marcos : PT_ORDEM.filter(t => c.V[t]).map(t => ({ t, k: PT_TIPOS[t], h: "", v: c.V[t] }))).map(x => { const pd = c.P.find(b => b.tipo === x.t);
+        const cls = x.v ? (x.atraso || x.cedo ? "at" : "ok") : pd ? "pd" : c.faltam.includes(x.t) ? "f" : "";
+        return `<span class="${cls}"><small>${x.k.toUpperCase()}</small>${x.v ? x.v.l.hm + (x.atraso ? ` +${x.atraso}` : x.cedo ? ` −${x.cedo}` : "") : pd ? "⏳ " + pd.l.hm : c.faltam.includes(x.t) ? "não bateu" : x.h}</span>`; }).join("")}</div></div>`).join("")
+      : `<div class="ex-vazio">${svg("relogio")}Ninguém escalado hoje nesta loja.</div>`}</div>
+    ${fol.length ? `<p style="font-size:12.5px;color:var(--muted);margin:10px 2px">De folga hoje: ${fol.map(esc).join(", ")}</p>` : ""}
+    <div class="es-leg"><span><i style="background:#E3F4E8"></i>no horário</span><span><i style="background:#FFF0C2"></i>atraso ou saída antes (min)</span><span><i style="background:#FDE3E1"></i>não bateu</span><span><i style="background:#EDE7FF"></i>pedido esperando</span></div>`;
+}
+/* --- pedidos de "esqueci de bater" --- */
+function ptVerPed(C){
+  const I = PTG.pend || [];
+  C.innerHTML = I.length ? `<div class="ex-lista">${I.map(b => { const l = ptLocal(b.quando); return `<div class="es-ped"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>${esc(primeiroNome(b.nome || ""))} · ${PT_TIPOS[b.tipo]}</b><span class="es-st">pendente</span></div>
+      <p><b style="display:inline;font-size:14px">${ESC_DCURTO[new Date(l.iso + "T12:00:00").getDay()]} ${escDdMm(l.iso)} às ${l.hm}</b> — ${esc(b.motivo || "")}</p><small>${esc(b.loja || "")} · pedido ${quandoRel(b.criado_em)}</small>
+      <div class="pd-acoes"><button class="no" data-rec="${b.id}" style="background:var(--bg);color:var(--ink)">Recusar</button><button class="pd-res" data-apr="${b.id}">${svg("ok")}Aprovar</button></div></div>`; }).join("")}</div>`
+    : `<div class="ex-vazio">${svg("relogio")}Nenhum pedido de “esqueci de bater”.</div>`;
+  const resp = async (id, ok) => { try{ await rpc("ponto_responder", { p_token: SESSION.token, p_id: id, p_aprovar: ok, p_resposta: null }); toast(ok ? "Batida aprovada." : "Pedido recusado."); await ptCarregaGestao(); desenhaPonto(); }catch(e){ toast(msgErro(e)); } };
+  C.querySelectorAll("[data-apr]").forEach(b => b.onclick = () => resp(+b.dataset.apr, true));
+  C.querySelectorAll("[data-rec]").forEach(b => b.onclick = () => confirmBox("Recusar este pedido? A batida não vai contar.", () => resp(+b.dataset.rec, false), { yes: "Recusar" }));
+}
+/* --- relatório --- */
+const ptSaldoTxt = m => m == null ? "—" : m === 0 ? "0" : (m > 0 ? "+" : "−") + escDur(Math.abs(m)).replace("h00", "h");
+function ptVerRel(C){
+  const dias = escDiasDoMes(PTG.esc.mes).filter(d => d <= escHojeISO()), P = ptPessoas(PTG.loja);
+  const M = [...new Set([escMesHoje(), PTG.esc.mes])].sort().reverse();
+  const topo = `<div class="es-mes"><select id="ptMes">${M.map(m => `<option value="${m}" ${m === PTG.esc.mes ? "selected" : ""}>${escMesNome(m)}</option>`).join("")}</select>
+    <button class="pd-foto" id="ptPdf" style="border:0;border-radius:14px;padding:11px 14px;font:800 13.5px inherit;font-family:inherit;cursor:pointer;display:flex;gap:6px;align-items:center;white-space:nowrap">${svg("pdf")}PDF</button></div>`;
+  if (!PTG.pessoa){
+    C.innerHTML = topo + `<div class="es-wrap"><table class="es-tab pt-tab"><thead><tr><th>PESSOA</th><th>DIAS</th><th>ATRASOS</th><th>SAÍDA ANTES</th><th>SEM BATER</th><th>AJUSTES</th><th>SALDO</th></tr></thead><tbody>
+      ${P.map(p => { const r = ptResumoPessoa(p, dias); return `<tr data-p="${esc(p.chave)}" style="cursor:pointer"><td><b>${esc(p.apelido)}</b><small>ver dia a dia ›</small></td><td>${r.dias}</td>
+        <td>${r.atrasos ? `<b style="color:#B34700">${r.atrasos}</b><small style="display:block;color:var(--muted)">${r.minAtraso} min</small>` : "0"}</td><td>${r.saidasCedo || 0}</td>
+        <td>${r.faltando ? `<b style="color:var(--red)">${r.faltando}</b>` : "0"}</td><td>${r.ajustes || 0}${r.pend ? ` <small style="color:#4B2CA0">⏳${r.pend}</small>` : ""}</td><td class="s ${r.saldo > 0 ? "pos" : r.saldo < 0 ? "neg" : ""}">${ptSaldoTxt(r.saldo)}</td></tr>`; }).join("")}
+      </tbody></table></div><div class="es-leg"><span>Saldo = horas batidas − horas da escala (diferenças de até 10 min no dia não contam). Toque numa pessoa para ver o dia a dia${ptEditor() ? " e corrigir batidas" : ""}.</span></div>`;
+    C.querySelectorAll("[data-p]").forEach(t => t.onclick = () => { PTG.pessoa = t.dataset.p; ptVerRel(C); });
+  } else {
+    const p = PTG.esc.pessoas.find(x => x.chave === PTG.pessoa), B = ptBatDe(p.colaborador_id), r = ptResumoPessoa(p, dias);
+    C.innerHTML = topo + `<button class="pt-esq" id="ptVolta" style="margin:0 0 8px">‹ Todos de ${esc(PTG.loja)}</button>
+      <div class="pt-sum"><div><b>${r.dias}</b><small>dias</small></div><div class="a"><b>${r.atrasos}</b><small>atrasos</small></div><div class="r"><b>${r.faltando}</b><small>sem bater</small></div><div class="${r.saldo < 0 ? "r" : "v"}"><b style="font-size:18px">${ptSaldoTxt(r.saldo)}</b><small>saldo</small></div></div>
+      <div class="es-wrap"><table class="es-tab pt-tab"><thead><tr><th>${esc(p.apelido).toUpperCase()}</th><th>ESCALA</th><th>BATIDAS</th><th>SALDO</th></tr></thead><tbody>
+      ${dias.slice().reverse().map(iso => { const c = ptCalcDia(p, iso, B), wd = new Date(iso + "T12:00:00").getDay();
+        const bts = PT_ORDEM.filter(t => c.V[t]).map(t => { const v = c.V[t], mk = c.marcos.find(x => x.t === t);
+          return `<button class="pt-b ${v.ajustada ? "aj" : ""} ${mk && (mk.atraso || mk.cedo) ? "at" : ""}" data-bid="${v.id}" ${ptEditor() ? "" : "disabled"} title="${PT_TIPOS[t]}">${PT_TIPOS[t].slice(0, 3)} ${v.l.hm}${v.ajustada ? " ✎" : ""}</button>`; }).join("")
+          + c.P.map(b => `<button class="pt-b pd" data-bid="${b.id}" ${ptEditor() ? "" : "disabled"}>⏳ ${PT_TIPOS[b.tipo].slice(0, 3)} ${b.l.hm}</button>`).join("")
+          + (c.faltam.length ? `<small style="display:block;color:var(--red);font-weight:800">falta: ${c.faltam.map(t => PT_TIPOS[t].toLowerCase()).join(", ")}</small>` : "")
+          + (ptEditor() ? ` <button class="pt-add" data-add="${iso}">+</button>` : "");
+        return `<tr><td><b>${ESC_DCURTO[wd]} ${escDdMm(iso)}</b></td><td style="white-space:nowrap">${c.d.tipo === "trab" ? c.d.s.map(x => `${x[0]}–${x[1]}`).join("<br>") : c.d.tipo === "dom_def" ? "domingo" : "<span style='color:var(--muted)'>folga</span>"}</td>
+          <td style="text-align:left">${bts || (c.d.tipo === "trab" ? "" : "")}</td><td class="s ${c.saldo > 0 ? "pos" : c.saldo < 0 ? "neg" : ""}">${c.extra ? "folga trab." : ptSaldoTxt(c.saldo)}</td></tr>`; }).join("")}
+      </tbody></table></div><div class="es-leg"><span><i style="box-shadow:0 0 0 1.5px #7C5CFF inset"></i>✎ ajustada por admin</span><span><i style="background:#FFF0C2"></i>atraso/saída antes</span><span><i style="background:#EDE7FF"></i>⏳ pedido</span></div>`;
+    C.querySelector("#ptVolta").onclick = () => { PTG.pessoa = null; ptVerRel(C); };
+    C.querySelectorAll("[data-bid]").forEach(b => b.onclick = () => ptEditarBatida(PTG.bat.find(x => x.id === +b.dataset.bid), p));
+    C.querySelectorAll("[data-add]").forEach(b => b.onclick = () => ptEditarBatida(null, p, b.dataset.add));
+  }
+  C.querySelector("#ptMes").onchange = async e => { document.getElementById("ptSub").textContent = "Carregando…"; await ptCarregaGestao(e.target.value); desenhaPonto(); };
+  C.querySelector("#ptPdf").onclick = () => ptPdfFolha();
+}
+/* --- incluir / corrigir / excluir batida (admin), sempre com motivo; o original fica no histórico --- */
+function ptEditarBatida(b, p, isoNovo){
+  if (!ptEditor()) return;
+  const l = b ? ptLocal(b.quando) : { iso: isoNovo, hm: "" };
+  let tipo = b ? b.tipo : "entrada";
+  const hist = b && (b.historico || []).length ? `<div class="pt-hist">${b.historico.map(h => `${new Date(h.em).toLocaleString("pt-BR", { timeZone: "America/Fortaleza", dateStyle: "short", timeStyle: "short" })} · ${esc(primeiroNome(h.por || ""))} ${h.acao === "excluir" ? "excluiu" : "alterou"} (antes: ${PT_TIPOS[h.antes.tipo]} ${ptLocal(h.antes.quando).hm}) — ${esc(h.motivo)}`).join("<br>")}</div>` : "";
+  const orig = b ? `<div class="pt-hist">${b.origem === "app" ? `Batida pelo app · ${b.dist != null ? ptDist(b.dist) + " da loja" : ""} · ${b.verificacao === "biometria" ? "digital/Face ID" : "senha"}${b.tem_foto ? ` · <a href="#" id="ptVf">ver selfie</a>` : ""}` : b.origem === "pedido" ? `Pedido “esqueci de bater”: ${esc(b.motivo || "")}${b.resolvido_por ? " · aprovado por " + esc(primeiroNome(b.resolvido_por)) : ""}` : `Incluída por admin: ${esc(b.motivo || "")}`}</div>` : "";
+  const ov = folha(`<span class="tag y">${b ? "Corrigir batida" : "Incluir batida"} · ${esc(p.apelido)}</span>${orig}${hist}
+    <div class="vf-sec">TIPO</div><div class="pt-tipos" id="ptT">${PT_ORDEM.map(t => `<button data-t="${t}">${PT_TIPOS[t]}</button>`).join("")}</div>
+    <div class="ex-f" style="margin-top:12px"><div class="row" style="gap:8px;margin:0"><label style="flex:1">Dia<input type="date" id="ptD" value="${l.iso}"></label><label style="flex:1">Horário<input type="time" id="ptH" value="${l.hm}"></label></div>
+    <label>Motivo da ${b ? "correção" : "inclusão"} *<textarea id="ptM" maxlength="300" placeholder="Ex.: Celular descarregou, confirmado com a gerente"></textarea></label></div>
+    <p style="font-size:12px;color:var(--muted);margin:6px 2px 0">O horário original fica guardado e o funcionário vê que a batida foi ajustada.</p>
+    <div class="row" style="margin-top:14px">${b ? `<button class="bigbtn btn-ghost" id="ptDel" style="font-size:15px;padding:12px;color:var(--red)">Excluir</button>` : `<button class="bigbtn btn-ghost" id="ptNo" style="font-size:15px;padding:12px">Cancelar</button>`}<button class="bigbtn btn-red" id="ptOk" style="font-size:15px;padding:12px">Salvar</button></div>`);
+  const q = s => ov.querySelector(s);
+  const pintaT = () => q("#ptT").querySelectorAll("button").forEach(x => x.classList.toggle("on", x.dataset.t === tipo));
+  q("#ptT").querySelectorAll("button").forEach(x => x.onclick = () => { tipo = x.dataset.t; pintaT(); }); pintaT();
+  if (q("#ptVf")) q("#ptVf").onclick = async e => { e.preventDefault(); try{ const f = await rpc("ponto_foto", { p_token: SESSION.token, p_id: b.id }); if (f){ const o = document.createElement("div"); o.className = "overlay"; o.innerHTML = `<div class="sheet" style="text-align:center"><img src="${f}" style="max-width:100%;max-height:70vh;border-radius:12px"></div>`; o.onclick = () => o.remove(); document.body.appendChild(o); } }catch(er){ toast(msgErro(er)); } };
+  if (q("#ptNo")) q("#ptNo").onclick = () => ov.remove();
+  const salvar = async acao => { const m = q("#ptM").value.trim(); if (m.length < 4) return toast("Escreva o motivo.");
+    const d = q("#ptD").value, h = q("#ptH").value; if (acao !== "excluir" && (!d || !h)) return toast("Informe o dia e o horário.");
+    try{ await rpc("ponto_admin", { p_token: SESSION.token, p_acao: acao, p_id: b ? b.id : null, p_colab: p.colaborador_id, p_tipo: tipo, p_quando: acao === "excluir" ? null : `${d}T${h}:00-03:00`, p_motivo: m });
+      ov.remove(); toast(acao === "excluir" ? "Batida excluída (fica no histórico)." : "Batida salva."); await ptCarregaGestao(); desenhaPonto(); }catch(e){ toast(msgErro(e)); } };
+  q("#ptOk").onclick = () => salvar(b ? "editar" : "incluir");
+  if (q("#ptDel")) q("#ptDel").onclick = () => salvar("excluir");
+}
+/* --- lojas: localização e raio --- */
+function ptVerLojas(C){
+  const G = PTG.lojasGps || [];
+  C.innerHTML = `<p style="font-size:13px;color:var(--muted);margin:0 2px 10px">Para cadastrar, vá até a loja, fique dentro dela e toque em “Usar minha localização aqui”.</p>
+    <div class="ex-lista">${LOJAS.map(l => { const g = G.find(x => x.loja === l); return `<div class="pt-lj"><div class="t"><span style="font-size:20px">${g ? "📍" : "⚪"}</span><b>${esc(l)}</b><small style="color:${g ? "#118A3E" : "var(--muted)"};font-weight:800">${g ? `raio ${g.raio} m${g.exige_foto ? " · selfie" : ""}` : "não cadastrada"}</small></div>
+      ${g ? `<small style="color:var(--muted)">${g.lat.toFixed(5)}, ${g.lng.toFixed(5)} · <a href="https://maps.google.com/?q=${g.lat},${g.lng}" target="_blank" rel="noopener">ver no mapa</a></small>` : ""}
+      <div class="row" style="gap:8px;margin:0"><button class="bigbtn btn-ghost" data-gps="${esc(l)}" style="font-size:13.5px;padding:10px">${svg("pino")}Usar minha localização aqui</button>${g ? `<button class="bigbtn btn-ghost" data-cfg="${esc(l)}" style="font-size:13.5px;padding:10px;flex:.55">Raio e selfie</button>` : ""}</div></div>`; }).join("")}</div>`;
+  const salvar = async (loja, lat, lng, raio, foto) => { try{ await rpc("ponto_loja_definir", { p_token: SESSION.token, p_loja: loja, p_lat: lat, p_lng: lng, p_raio: raio, p_exige_foto: foto }); toast("Loja salva."); await ptCarregaGestao(); desenhaPonto(); }catch(e){ toast(msgErro(e)); } };
+  C.querySelectorAll("[data-gps]").forEach(b => b.onclick = async () => { const l = b.dataset.gps, g = G.find(x => x.loja === l); b.disabled = true; b.lastChild.textContent = "Pegando localização…";
+    try{ const c = await ptGps(); b.disabled = false; b.lastChild.textContent = "Usar minha localização aqui";
+      if (c.accuracy > 40) return toast(`Precisão ruim (${Math.round(c.accuracy)} m). Vá para perto da porta ou da vitrine e tente de novo.`);
+      confirmBox(`Salvar a localização da loja ${l} aqui onde você está? (precisão de ${Math.round(c.accuracy)} m)`, () => salvar(l, c.latitude, c.longitude, g ? g.raio : 75, g ? g.exige_foto : false), { yes: "Salvar" });
+    }catch(e){ b.disabled = false; b.lastChild.textContent = "Usar minha localização aqui"; toast("Não consegui a localização. Ligue o GPS."); } });
+  C.querySelectorAll("[data-cfg]").forEach(b => b.onclick = () => { const g = G.find(x => x.loja === b.dataset.cfg); let foto = g.exige_foto;
+    const ov = folha(`<span class="tag y">${esc(g.loja)}</span><div class="ex-f" style="margin-top:12px"><label>Raio (metros)<input type="number" id="ptR" min="20" max="500" value="${g.raio}"></label></div>
+      <div class="vf-sec">SELFIE NA BATIDA</div><div class="pd-seg" id="ptF"><button data-f="0">Opcional</button><button data-f="1">Obrigatória</button></div>
+      <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="ptNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="ptOk" style="font-size:15px;padding:12px">Salvar</button></div>`);
+    const pf = () => ov.querySelectorAll("#ptF button").forEach(x => x.classList.toggle("on", (x.dataset.f === "1") === foto));
+    ov.querySelectorAll("#ptF button").forEach(x => x.onclick = () => { foto = x.dataset.f === "1"; pf(); }); pf();
+    ov.querySelector("#ptNo").onclick = () => ov.remove();
+    ov.querySelector("#ptOk").onclick = () => { ov.remove(); salvar(g.loja, g.lat, g.lng, Math.max(20, Math.min(500, +ov.querySelector("#ptR").value || 75)), foto); }; });
+}
+/* --- PDF: folha de ponto do mês --- */
+function ptPdfFolha(){
+  const P = ptPessoas(PTG.loja); let quem = PTG.pessoa || "";
+  const ov = folha(`<span class="tag y">Folha de ponto (PDF A4)</span><div class="ex-f" style="margin-top:12px"><label>Funcionário<select id="pfP"><option value="">Todos de ${esc(PTG.loja)} (uma página cada)</option>${P.map(p => `<option value="${esc(p.chave)}" ${quem === p.chave ? "selected" : ""}>${esc(p.apelido)}</option>`).join("")}</select></label></div>
+    <div class="row" style="margin-top:14px"><button class="bigbtn btn-ghost" id="pfNo" style="font-size:15px;padding:12px">Cancelar</button><button class="bigbtn btn-red" id="pfOk" style="font-size:15px;padding:12px">${svg("pdf")}Gerar PDF</button></div>`);
+  ov.querySelector("#pfNo").onclick = () => ov.remove();
+  ov.querySelector("#pfOk").onclick = async () => { const b = ov.querySelector("#pfOk"); b.disabled = true; quem = ov.querySelector("#pfP").value;
+    try{ const { blob, nome } = await ptGerarPdf(quem ? P.filter(p => p.chave === quem) : P); ov.remove(); await escEntregaPdf(blob, nome); }catch(e){ b.disabled = false; toast("Não consegui gerar o PDF. " + (e && e.message || "")); } };
+}
+async function ptGerarPdf(P){
+  if (!window.jspdf) await loadScript(ESC_JSPDF);
+  const { jsPDF } = window.jspdf, doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" }), W = 210, H = 297, logo = escLogoPng();
+  const T = (s, x, y, o) => doc.text(escPdfTxt(s), x, y, o), cor = (k, t) => { const c = PDFC[k] || k; t === "f" ? doc.setFillColor(...c) : t === "d" ? doc.setDrawColor(...c) : doc.setTextColor(...c); }, fonte = (z, w) => { doc.setFont("helvetica", w || "normal"); doc.setFontSize(z); };
+  const dias = escDiasDoMes(PTG.esc.mes); let primeira = true;
+  for (const p of P){
+    if (!primeira) doc.addPage(); primeira = false;
+    const B = ptBatDe(p.colaborador_id), r = ptResumoPessoa(p, dias.filter(d => d <= escHojeISO()));
+    const nome = ((PTG.esc.colaboradores || []).find(c => c.id === p.colaborador_id) || {}).nome || p.nome || p.apelido;
+    cor("red", "f"); doc.rect(0, 0, W, 24, "F"); cor("yel", "f"); doc.rect(0, 24, W, 1.4, "F");
+    if (logo) doc.addImage(logo.src, "PNG", 10, 5, 14 * logo.r, 14);
+    cor([255, 255, 255]); fonte(15, "bold"); T("FOLHA DE PONTO", W - 10, 12, { align: "right" }); fonte(9.5); T(`Filial ${p.loja} · ${escMesNome(PTG.esc.mes)}`, W - 10, 18.5, { align: "right" });
+    cor("ink"); fonte(15, "bold"); T(titCase(nome), 12, 36); cor("mut"); fonte(9); T(`${p.apelido} · registro interno de presença (não substitui o REP oficial)`, 12, 41.5);
+    const resumo = [["Dias", r.dias], ["Atrasos", `${r.atrasos} (${r.minAtraso} min)`], ["Saídas antes", r.saidasCedo], ["Sem bater", r.faltando], ["Ajustes", r.ajustes], ["Saldo", ptSaldoTxt(r.saldo)]];
+    const cw0 = (W - 24) / resumo.length; resumo.forEach(([k, v], i) => { const x = 12 + i * cw0; cor("soft", "f"); doc.roundedRect(x + .6, 45, cw0 - 1.2, 13, 2, 2, "F"); cor("mut"); fonte(7, "bold"); T(k.toUpperCase(), x + cw0 / 2, 49.5, { align: "center" }); cor("ink"); fonte(10.5, "bold"); T(String(v), x + cw0 / 2, 55.5, { align: "center" }); });
+    let y = 63; const cw = [18, 30, 17, 17, 17, 17, 15, 14, 41], hd = ["Dia", "Escala", "Entrada", "Interv.", "Volta", "Saída", "Total", "Saldo", "Observação"];
+    cor("ink", "f"); doc.rect(12, y, W - 24, 6.5, "F"); cor([255, 255, 255]); fonte(7.3, "bold"); let cx = 12; hd.forEach((t, i) => { T(t.toUpperCase(), cx + (i === 8 ? 2 : cw[i] / 2), y + 4.4, i === 8 ? {} : { align: "center" }); cx += cw[i]; }); y += 6.5;
+    const rh = Math.min(6.4, (H - y - 34) / dias.length);
+    dias.forEach((iso, k) => { const c = ptCalcDia(p, iso, B), wd = new Date(iso + "T12:00:00").getDay(), fut = iso > escHojeISO();
+      if (c.d.tipo !== "trab"){ cor("folga", "f"); doc.rect(12, y, W - 24, rh, "F"); } else if (k % 2){ cor("soft", "f"); doc.rect(12, y, W - 24, rh, "F"); }
+      const yy = y + rh / 2 + 1.1; let cx = 12; fonte(7.6, "bold"); cor("ink"); T(`${ESC_DCURTO[wd]} ${escDdMm(iso)}`, cx + 2, yy); cx += cw[0];
+      fonte(6.6); T(c.d.tipo === "trab" ? c.d.s.map(x => `${x[0]}-${x[1]}`).join(" ") : c.d.tipo === "dom_def" ? "domingo" : "folga", cx + cw[1] / 2, yy, { align: "center" }); cx += cw[1];
+      PT_ORDEM.forEach((t, j) => { const v = c.V[t], mk = c.marcos.find(x => x.t === t), pd = c.P.find(b => b.tipo === t); fonte(7.6, v ? "bold" : "normal");
+        if (v){ cor(mk && (mk.atraso || mk.cedo) ? [179, 71, 0] : "ink"); T(v.l.hm + (v.ajustada ? "*" : ""), cx + cw[2 + j] / 2, yy, { align: "center" }); }
+        else if (pd){ cor([75, 44, 160]); T(pd.l.hm + "?", cx + cw[2 + j] / 2, yy, { align: "center" }); }
+        else if (mk && !fut && c.faltam.includes(t)){ cor("red"); fonte(7, "bold"); T("--", cx + cw[2 + j] / 2, yy, { align: "center" }); }
+        cx += cw[2 + j]; });
+      cor("ink"); fonte(7.6); T(c.trab != null ? escDur(c.trab) : "", cx + cw[6] / 2, yy, { align: "center" }); cx += cw[6];
+      fonte(7.6, "bold"); cor(c.saldo > 0 ? "green" : c.saldo < 0 ? "red" : "ink"); T(c.extra ? "folga" : c.saldo != null ? ptSaldoTxt(c.saldo) : "", cx + cw[7] / 2, yy, { align: "center" }); cx += cw[7];
+      const obs = [c.marcos.filter(x => x.atraso).map(x => `atraso ${x.atraso}min`).join(", "), c.marcos.filter(x => x.cedo).map(x => `${x.k.toLowerCase()} ${x.cedo}min antes`).join(", "),
+        Object.values(c.V).some(v => v.ajustada) ? "ajuste admin" : "", c.P.length ? "pedido pendente" : "", !fut && c.faltam.length ? "sem bater: " + c.faltam.map(t => PT_TIPOS[t].toLowerCase()).join(", ") : ""].filter(Boolean).join("; ");
+      cor("mut"); fonte(6.4); T(doc.splitTextToSize(escPdfTxt(obs), cw[8] - 3)[0] || "", cx + 2, yy);
+      cor("line", "d"); doc.setLineWidth(.15); doc.line(12, y + rh, W - 12, y + rh); y += rh; });
+    cor("mut"); fonte(6.8); T("* ajustada por administrador (o horário original fica guardado no app)   ? pedido aguardando aprovação   -- batida faltando. Tolerância: 5 min por marcação, 10 min no dia.", 12, y + 5);
+    const yA = H - 16; cor("ink", "d"); doc.setLineWidth(.3); doc.line(14, yA, 90, yA); doc.line(W - 90, yA, W - 14, yA);
+    cor("mut"); fonte(8); T("Assinatura do funcionário", 52, yA + 4, { align: "center" }); T("Responsável", W - 52, yA + 4, { align: "center" });
+    fonte(6.5); T(`Gerado em ${new Date().toLocaleDateString("pt-BR")} pelo app da Farmácia Mais Popular`, W / 2, H - 5, { align: "center" });
+  }
+  if (primeira) throw new Error("Ninguém para imprimir.");
+  return { blob: doc.output("blob"), nome: `Folha de ponto ${P.length === 1 ? P[0].apelido : P[0].loja} ${PTG.esc.mes}.pdf` };
+}
+/* ----- menu e navegação ----- */
+const itensMenuPt = itensMenu;
+itensMenu = function(){ const I = itensMenuPt(); if (FUN && (FUN.escala || FUN.gerente)){ const i = I.findIndex(x => x[0] === "escala"); I.splice(i < 0 ? I.length : i + 1, 0, ["ponto", "digital", "Ponto"]); } return I; };
+const gruposDeskPt = gruposDesk;
+gruposDesk = function(){ const G = gruposDeskPt(); if (FUN && (FUN.escala || FUN.gerente)){ const a = G.find(g => g.k === "menu"); if (a){ const i = a.it.findIndex(x => x[0] === "escala"); a.it.splice(i < 0 ? a.it.length : i + 1, 0, ["ponto", "digital", "Ponto"]); } } return G; };
+const marcadoDeskPt = marcadoDesk;
+marcadoDesk = function(){ return atual === "viewPonto" ? "ponto" : marcadoDeskPt(); };
+const irParaPt = irPara;
+irPara = function(dest){ if (dest === "ponto"){ fechaGaveta(); setTimeout(() => abrePonto(), 180); return; } return irParaPt(dest); };
 
 /* ---------- ao entrar ---------- */
 const loginAnt = doLogin;
