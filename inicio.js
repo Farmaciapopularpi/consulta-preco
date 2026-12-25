@@ -5599,7 +5599,7 @@ function frEditar(isoEd){
   let G = ant ? ant.grupos : [{ s: (ESC.regras.domingo || {})[loja] || [["07:00", "12:00", "Loja"]], chaves: P.map(p => p.chave), modo: "todos" }];
   G.forEach(g => { if (!g.modo) g.modo = g.chaves.length === P.length ? "todos" : g.chaves.length === 1 ? "um" : "alguns"; });
   const ov = folha(`<span class="tag y">⭐ ${isoEd ? "Feriado" : "Horário de feriado"} · ${esc(loja)}</span>
-    <div class="row" style="margin-top:14px;gap:10px"><div class="ex-f" style="flex:0 0 46%"><label>Dia<input type="date" id="frD" value="${iso}" min="${D[0]}" max="${D[D.length - 1]}" ${isoEd ? "disabled" : ""}></label></div>
+    <div class="row" style="margin-top:14px;gap:10px"><div class="ex-f" style="flex:0 0 46%"><label>Dia<input type="date" id="frD" value="${iso}" min="${D[0]}" ${isoEd ? "disabled" : ""}></label></div>
       <div class="ex-f" style="flex:1"><label>Nome<input id="frN" maxlength="40" value="${esc(nm)}" placeholder="Ex.: Natal"></label></div></div>
     <div id="frGs"></div>
     <button class="fr-add" id="frMais" style="margin-top:10px;padding:10px;font-size:13px">+ Outro horário (outro grupo de pessoas)</button>
@@ -5631,7 +5631,7 @@ function frEditar(isoEd){
   q("#frNo").onclick = () => ov.remove();
   q("#frOk").onclick = async () => {
     iso = q("#frD").value; nm = q("#frN").value.trim();
-    if (!iso || !iso.startsWith(ESC.mes)) return toast(`Escolha um dia de ${escMesNome(ESC.mes)}.`);
+    if (!iso) return toast("Escolha o dia."); if (!iso.startsWith(ESC.mes)){ const m2 = iso.slice(0, 7); if (!(ESC.meses || []).includes(m2)) return toast(`A escala de ${escMesNome(m2)} ainda não existe. Use "Replicar para outro mês" primeiro.`); await carregaEsc(m2); if (frDefs(loja)[iso]){ ov.remove(); escAba = "fer"; desenhaEsc(); return toast("Esse dia já tem feriado. Toque nele na lista para mudar."); } }
     if (!nm) return toast("Escreva o nome do feriado.");
     if (!isoEd && defs[iso]) return toast("Esse dia já tem feriado. Toque nele na lista para mudar.");
     const grupos = G.map(g => ({ s: g.s, chaves: g.chaves.slice() })).filter(g => g.chaves.length);
