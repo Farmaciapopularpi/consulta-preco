@@ -4388,7 +4388,7 @@ function escVerTempo(C){
 function escVerDom(C){
   const P = escPessoasDa(escLoja), D = escDomingos(ESC.mes), hd = ((ESC.regras.domingo || {})[escLoja]) || null;
   C.innerHTML = `<div class="es-ped" style="margin-bottom:10px;display:flex;align-items:center;gap:10px"><span style="font-size:22px">🕘</span><div style="flex:1"><b>Horário do domingo — ${esc(escLoja)}</b><small>${hd ? escTurnoTxt(hd) : "Não definido: o funcionário vê “horário a confirmar”."}</small></div>${escEditor() ? `<button class="pd-foto" id="esHd" style="border:0;border-radius:12px;padding:8px 12px;font:800 13px inherit;font-family:inherit;cursor:pointer">${hd ? "Mudar" : "Definir"}</button>` : ""}</div>
-    <div class="es-dom">${D.map(d => { const T = P.filter(p => p.datas[d] && p.datas[d].trab);
+    <div class="es-dom">${D.map(d => { const T = P.filter(p => p.datas[d] && p.datas[d].trab).sort((a, b) => a.apelido.localeCompare(b.apelido, "pt-BR", { sensitivity: "base" }));
       return `<div class="es-dc"><div class="d"><b>${escDdMm(d)}</b><small>domingo</small></div>
         <ul>${T.length ? T.map(p => { const fp = p.datas[d].fp; return `<li><span>${esc(p.apelido)}</span><small>${fp && fp !== "a definir" ? "folga " + ESC_DCURTO[new Date(fp + "T12:00:00").getDay()].toLowerCase() + " " + escDdMm(fp) : "folga a definir"}</small>${escEditor() ? `<button data-rm="${esc(p.chave)}" data-dd="${d}" aria-label="Tirar">${svg("xis")}</button>` : ""}</li>`; }).join("") : `<li><span style="color:var(--muted)">Ninguém escalado</span></li>`}</ul>
         ${escEditor() ? `<button class="add" data-add="${d}">+ Escalar pessoa</button>` : ""}</div>`; }).join("")}</div>`;
@@ -4399,7 +4399,7 @@ function escVerDom(C){
   C.querySelectorAll("[data-add]").forEach(b => b.onclick = () => escAddDomingo(b.dataset.add, () => escVerDom(C)));
 }
 function escAddDomingo(d, cb){
-  const P = escPessoasDa(escLoja).filter(p => !(p.datas[d] && p.datas[d].trab)), sel = new Set();
+  const P = escPessoasDa(escLoja).filter(p => !(p.datas[d] && p.datas[d].trab)).sort((a, b) => a.apelido.localeCompare(b.apelido, "pt-BR", { sensitivity: "base" })), sel = new Set();
   const ov = folha(`<span class="tag y">Domingo ${escDdMm(d)} — ${esc(escLoja)}</span>
     <div class="vf-sec">QUEM TRABALHA</div><div class="es-chk">${P.map(p => `<label><input type="checkbox" data-c="${esc(p.chave)}">${esc(p.apelido)}<small>${p.semana.fd ? "folga do domingo: " + ESC_DIAS[p.semana.fd].toLowerCase() : ""}</small></label>`).join("")}</div>
     <div class="vf-sec">FOLGA NA SEMANA</div><div id="esFp" class="es-seg-ed"><div class="mk-vazio2">Marque quem trabalha.</div></div>
@@ -4851,7 +4851,7 @@ function escFuros(loja){
   });
   // 3) domingos
   const D = escDomingos(ESC.mes), hd = (ESC.regras.domingo || {})[loja];
-  D.forEach(d => { const T = P.filter(p => p.datas[d] && p.datas[d].trab);
+  D.forEach(d => { const T = P.filter(p => p.datas[d] && p.datas[d].trab).sort((a, b) => a.apelido.localeCompare(b.apelido, "pt-BR", { sensitivity: "base" }));
     T.filter(p => !p.datas[d].fp || p.datas[d].fp === "a definir").forEach(p => add("alta", `${p.apelido}: folga do domingo ${escDdMm(d)} não definida`, "Quem trabalha no domingo precisa de uma folga na semana.", { aba: "dom" }));
     if (!T.length) add("baixa", `Domingo ${escDdMm(d)} sem ninguém escalado`, "Se a loja abre nesse domingo, escale quem vai trabalhar.", { aba: "dom" }); });
   if (D.some(d => P.some(p => p.datas[d] && p.datas[d].trab)) && !hd) add("media", "Horário do domingo não definido", "Quem trabalha no domingo vê “horário a confirmar”.", { aba: "dom" });
