@@ -4592,14 +4592,14 @@ function pintaEscHome(){
   } else {
     const M = escMarcos(d.s).map(x => Object.assign(x, { m: escMin(x.h) }));
     const prox = M.find(x => x.m > agora), ult = [...M].reverse().find(x => x.m <= agora);
-    if (!ult) msg = `Olá, <b>${esc(nome)}</b>! Hoje sua escala começa às <b>${M[0].h}</b>. Não esqueça de bater seu ponto.`;
+    if (!ult) msg = `Olá, <b>${esc(nome)}</b>! Hoje sua escala começa às <b>${M[0].h}</b>.${ptDisp() ? "" : " Não esqueça de bater seu ponto."}`;
     else if (!prox) msg = `Olá, <b>${esc(nome)}</b>! Seu expediente de hoje acabou às ${M[M.length - 1].h}. Até a próxima! 👋`;
     else { const falta = prox.m - agora, txt = { Intervalo: "seu intervalo", Volta: "voltar do intervalo", "Saída": "sua saída" }[prox.k] || prox.k.toLowerCase();
-      msg = falta <= 10 ? `Olá, <b>${esc(nome)}</b>! Faltam <b>${falta} ${falta === 1 ? "minuto" : "minutos"}</b> para ${txt}. Não esqueça de bater seu ponto.`
+      msg = falta <= 10 ? `Olá, <b>${esc(nome)}</b>! Faltam <b>${falta} ${falta === 1 ? "minuto" : "minutos"}</b> para ${txt}.${ptDisp() ? "" : " Não esqueça de bater seu ponto."}`
         : ult.k === "Intervalo" ? `Olá, <b>${esc(nome)}</b>! Você está no intervalo. A volta é às <b>${prox.h}</b>.`
         : `Olá, <b>${esc(nome)}</b>! ${prox.k === "Saída" ? "Sua saída é" : prox.k === "Intervalo" ? "Seu intervalo é" : "Sua entrada é"} às <b>${prox.h}</b>.`; }
     const BT = ptBatidasDia(hoje);
-    tl = `<div class="tl">${M.map(x => { const bt = BT[ptTipoDe(x.k)]; return `<div class="${bt ? "ok" : x.m + 10 <= agora ? "falta" : x === prox ? "ag" : ""}"><i></i><b>${x.h}</b>${x.k}${bt ? `<em>bateu ${bt.hm}</em>` : x.m + 10 <= agora ? `<em class="f">não bateu</em>` : ""}</div>`; }).join("")}</div>`;
+    if (ptDisp()) tl = `<div class="tl">${M.map(x => `<div class="${x === prox ? "ag" : x.m <= agora ? "ok" : ""}"><i></i><b>${x.h}</b>${x.k}</div>`).join("")}</div>`; else tl = `<div class="tl">${M.map(x => { const bt = BT[ptTipoDe(x.k)]; return `<div class="${bt ? "ok" : x.m + 10 <= agora ? "falta" : x === prox ? "ag" : ""}"><i></i><b>${x.h}</b>${x.k}${bt ? `<em>bateu ${bt.hm}</em>` : x.m + 10 <= agora ? `<em class="f">não bateu</em>` : ""}</div>`; }).join("")}</div>`;
     // pergunta do ponto: do marco até 20 min depois, se ainda não respondeu
     ponto = ptHomeHtml(M, agora);
   }
@@ -5704,7 +5704,7 @@ ICO.pino = '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/>
 const PT_TIPOS = { entrada: "Entrada", intervalo: "Intervalo", volta: "Volta", saida: "Saída" };
 const PT_ORDEM = ["entrada", "intervalo", "volta", "saida"];
 const ptTipoDe = k => ({ Entrada: "entrada", Intervalo: "intervalo", Volta: "volta", "Saída": "saida" })[k] || String(k).toLowerCase();
-Object.assign(ERROS, { PONTO_SENHA: "Senha errada.", PONTO_VERIFICAR: "Confirme com a digital, o Face ID ou a senha.", PONTO_GPS: "Não consegui pegar sua localização.",
+Object.assign(ERROS, { PONTO_DISPENSADO: "Você não precisa bater ponto (cargo de confiança).", PONTO_SENHA: "Senha errada.", PONTO_VERIFICAR: "Confirme com a digital, o Face ID ou a senha.", PONTO_GPS: "Não consegui pegar sua localização.",
   PONTO_SEM_LOJA: "A localização da loja ainda não foi cadastrada. Avise o Pedro.", PONTO_FOTO: "Esta loja pede uma selfie para bater o ponto.",
   PONTO_REPETIDO: "Você acabou de bater esse ponto.", PONTO_DATA: "Data inválida (até 7 dias atrás).", PONTO_MOTIVO: "Escreva o motivo.", PONTO_TIPO: "Escolha o tipo da batida." });
 let PONTO = null, PTG = { aba: "hoje", loja: null, rel: null, pessoa: null, pend: [] };
@@ -5783,7 +5783,7 @@ function ptFaltando(){
     if (F.length) return { iso, faltam: F.map(m => ({ tipo: ptTipoDe(m.k), k: m.k, h: m.h })) }; }
   return null;
 }
-function ptHomeHtml(M, agora){
+const ptDisp = () => !!(PONTO && PONTO.dispensado); function ptHomeHtml(M, agora){ if (PONTO && PONTO.dispensado) return "";
   if (!PONTO) return "";
   const prox = M ? ptProximo(M) : null, F = ptFaltando();
   const fal = F ? `<div class="pt-falta">⚠️ ${F.iso === escISO(new Date(new Date(escHojeISO() + "T12:00:00").getTime() - 864e5)) ? "Ontem" : ESC_DCURTO[new Date(F.iso + "T12:00:00").getDay()] + " " + escDdMm(F.iso)} ficou faltando: ${F.faltam.map(f => f.k.toLowerCase()).join(", ")}<button data-ptesq="${F.iso}|${F.faltam[0].tipo}">Informar</button></div>` : "";
@@ -5935,7 +5935,7 @@ async function ptCarregaGestao(mes){
     if (ptEditor()){ const e = await rpc("esc_editor", { p_token: SESSION.token, p_mes: mes }); PTG.esc = { mes, pessoas: e.pessoas || [], regras: e.regras || {}, colaboradores: e.colaboradores || [] }; }
     else { const e = await rpc("esc_loja", { p_token: SESSION.token, p_mes: mes }); PTG.esc = { mes, pessoas: e.pessoas || [], regras: e.regras || {}, colaboradores: [] }; PTG.loja = e.loja; }
     const r = await rpc("ponto_relatorio", { p_token: SESSION.token, p_de: de, p_ate: ate, p_loja: null, p_colab: null });
-    PTG.bat = r.batidas || []; PTG.lojasGps = r.lojas || [];
+    PTG.bat = r.batidas || []; PTG.lojasGps = r.lojas || []; PTG.disp = r.dispensados || []; if (PTG.disp.length) PTG.esc.pessoas = PTG.esc.pessoas.filter(p => !PTG.disp.includes(p.colaborador_id));
     PTG.pend = await rpc("ponto_pendentes", { p_token: SESSION.token }) || [];
   }catch(e){ toast(msgErro(e)); PTG.esc = PTG.esc || { mes, pessoas: [], regras: {} }; PTG.bat = PTG.bat || []; }
 }
