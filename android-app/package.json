@@ -4,7 +4,7 @@
   "private": true,
   "description": "App Android (Capacitor) da Consulta de Preço - Farmácia Mais Popular",
   "dependencies": {
-    "@capacitor/android": "^9.0.0",
+    "@capacitor/android": "^9.0.0", "@capacitor/app": "^9.0.0",
     "@capacitor/cli": "^9.0.0",
     "@capacitor/core": "^9.0.0",
     "@capacitor/filesystem": "^9.0.0",
