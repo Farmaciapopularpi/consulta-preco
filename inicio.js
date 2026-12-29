@@ -4147,7 +4147,7 @@ ICO.troca = '<path d="M4 8h13l-3-3M20 16H7l3 3"/>';
 ICO.pdf = '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M9.5 14h1.2a1.3 1.3 0 0 1 0 2.6H9.5V12M14 12v5M14 12h2M14 14.5h1.6"/>';
 ICO.link = '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>';
 Object.assign(ERROS, { SO_ESCALA: "Só quem cuida da escala pode mexer aqui.", ESC_MES: "Mês inválido.", ESC_PEDIDO_TEXTO: "Escreva o que precisa mudar." });
-const ESC_SETOR_COR = { Loja: "#D7141A", Online: "#2563EB", "Depósito": "#118A3E", Entrega: "#C2410C" };
+const ESC_SETOR_COR = { Loja: "#D7141A", Online: "#2563EB", "Depósito": "#118A3E", Entrega: "#C2410C", "Serviços gerais": "#0E7490" };
 const escMesHoje = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Fortaleza" }).slice(0, 7);
 const escHojeISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Fortaleza" });
 const escAgoraMin = () => { const t = new Date().toLocaleTimeString("pt-BR", { timeZone: "America/Fortaleza", hour12: false }).split(":"); return +t[0] * 60 + +t[1]; };
@@ -4343,7 +4343,7 @@ function escVerPessoa(C){
 }
 /* --- grade por horário (o formato da planilha) --- */
 let escSetorH = "Loja";
-function escSetoresDa(loja){ const S = new Set(); escPessoasDa(loja).forEach(p => [1, 2, 3, 4, 5, 6].forEach(d => ((p.semana[d] || {}).s || []).forEach(x => S.add(x[2])))); return ["Loja", "Online", "Depósito", "Entrega"].filter(s => S.has(s)); }
+function escSetoresDa(loja){ const S = new Set(); escPessoasDa(loja).forEach(p => [1, 2, 3, 4, 5, 6].forEach(d => ((p.semana[d] || {}).s || []).forEach(x => S.add(x[2])))); return ["Loja", "Online", "Depósito", "Entrega", "Serviços gerais"].filter(s => S.has(s)); }
 function escFaixa(P, setor){ let a = 24, b = 0; P.forEach(p => [1, 2, 3, 4, 5, 6].forEach(d => { const H = escHorasDe((p.semana[d] || {}).s)[setor]; if (H) H.forEach(h => { a = Math.min(a, h); b = Math.max(b, h + 1); }); })); return a < b ? [a, b] : [7, 21]; }
 function escVerHora(C){
   const SS = escSetoresDa(escLoja); if (!SS.includes(escSetorH)) escSetorH = SS[0] || "Loja";
@@ -4466,7 +4466,7 @@ function escEditarSegs(o){
     if (folga){ q("#esSg").innerHTML = `<div class="mk-vazio2">Dia de folga.</div>`; return; }
     const t = segs.reduce((a, x) => a + Math.max(0, escMin(x[1]) - escMin(x[0])), 0);
     q("#esSg").innerHTML = `<div class="es-seg-ed">${segs.map((x, i) => `<div class="l"><input type="time" value="${x[0]}" data-i="${i}" data-k="0"><input type="time" value="${x[1]}" data-i="${i}" data-k="1">
-        <select data-i="${i}" data-k="2">${["Loja", "Online", "Depósito", "Entrega"].map(s => `<option value="${s}" ${x[2] === s ? "selected" : ""}>${s === "Loja" ? "Balcão" : s === "Entrega" ? "Entrega (moto)" : s}</option>`).join("")}</select><button data-x="${i}" aria-label="Tirar turno">${svg("xis")}</button></div>`).join("")}</div>
+        <select data-i="${i}" data-k="2">${["Loja", "Online", "Depósito", "Entrega", "Serviços gerais"].map(s => `<option value="${s}" ${x[2] === s ? "selected" : ""}>${s === "Loja" ? "Balcão" : s === "Entrega" ? "Entrega (moto)" : s === "Serviços gerais" ? "Aux. serviços gerais" : s}</option>`).join("")}</select><button data-x="${i}" aria-label="Tirar turno">${svg("xis")}</button></div>`).join("")}</div>
       <button class="es-dc add" id="esAdd" style="display:block;border:1.5px dashed #D8D2C9;background:none;border-radius:12px;padding:9px;font:800 13px inherit;font-family:inherit;color:var(--ink);cursor:pointer;width:100%;margin-top:8px">+ Turno</button>
       <div class="es-tot"><span>Entrada → saída, com intervalo</span><b class="${t !== ESC_JORNADA ? "ruim" : ""}">${escDur(t)}${t !== ESC_JORNADA ? " (jornada é 8h)" : " ✓"}</b></div>`;
     q("#esSg").querySelectorAll("[data-i]").forEach(el => el.onchange = () => { segs[+el.dataset.i][+el.dataset.k] = el.value; pinta(); });
@@ -4738,7 +4738,7 @@ async function escGerarPdf(mod, lojas, quem){
     const P = escPessoasDa(loja); if (!P.length) continue;
     for (const setor of escSetoresDa(loja)){
       const [a, b] = escFaixa(P, setor), nomes = (d, h) => P.filter(p => { const S = escHorasDe((p.semana[d] || {}).s)[setor]; return S && S.has(h); }).map(p => p.apelido);
-      let y = pagina("QUADRO DE HORÁRIOS", `Filial ${loja}${setor !== "Loja" ? " · " + (setor === "Online" ? "Equipe online" : setor === "Entrega" ? "Entregas (motoboys)" : "Depósito") : ""} · ${mesTxt}`);
+      let y = pagina("QUADRO DE HORÁRIOS", `Filial ${loja}${setor !== "Loja" ? " · " + (setor === "Online" ? "Equipe online" : setor === "Entrega" ? "Entregas (motoboys)" : setor === "Serviços gerais" ? "Serviços gerais" : "Depósito") : ""} · ${mesTxt}`);
       const x0 = 10, wH = 24, wD = (W - 20 - wH) / 6, n = b - a + 1, rh = Math.min(10.5, (H - y - 16 - 9) / n), fs = Math.max(6.5, Math.min(8.5, rh * .85));
       cor("ink", "f"); doc.roundedRect(x0, y, W - 20, 9, 2, 2, "F"); doc.rect(x0, y + 4, W - 20, 5, "F"); cor([255, 255, 255]); fonte(8.5, "bold");
       T("HORÁRIO", x0 + 3, y + 6); [1, 2, 3, 4, 5, 6].forEach((d, i) => T(ESC_DIAS[d].toUpperCase(), x0 + wH + wD * i + wD / 2, y + 6, { align: "center" })); y += 9;
